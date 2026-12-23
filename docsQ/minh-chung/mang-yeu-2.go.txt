@@ -1,0 +1,56 @@
+package swarm
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"testing"
+	"time"
+
+	"golang.org/x/time/rate"
+)
+
+// 4 máy nhận ở 4 mạng khác nhau. "nay" = chỉ nối được origin (cách ghép cặp hiện
+// tại); "noi" = các máy nhận cũng nối được với nhau. "treo": 1 máy nhận yêu cầu
+// nhưng gần như không gửi gì.
+func TestKhacMang(t *testing.T) {
+	data := randomBytes(1, 20<<20)
+	kind := os.Getenv("HANCHE_CASE")
+	reps := 3
+	if kind == "treo" {
+		reps = 2
+	}
+	for rep := 1; rep <= reps; rep++ {
+		const n = 4
+		g := newTestSwarm(t, []testFile{{"f.bin", data}}, n, func(id int, cfg *Config) {
+			cfg.tune = tuning{}
+			l := 4 << 20
+			if kind == "treo" && id == 1 {
+				l = 64 << 10 // 64 KiB/s
+			}
+			cfg.Limiter = rate.NewLimiter(rate.Limit(l), max(l/4, 64<<10))
+		})
+		start := time.Now()
+		for id, node := range g.nodes {
+			var peers []Peer
+			for other, o := range g.nodes {
+				if other == id || kind == "nay" && id != 0 && other != 0 {
+					continue
+				}
+				p := Peer{ID: other, Origin: other == 0, Key: PairKey(g.master, id, other), Addrs: []string{"127.0.0.1:" + strconv.Itoa(o.Port())}}
+				if kind == "nay" {
+					p.Group = other
+				}
+				peers = append(peers, p)
+			}
+			if err := node.SetPeers(peers); err != nil {
+				t.Fatal(err)
+			}
+		}
+		g.wait(1, 2, 3, 4)
+		fmt.Printf("%s lan=%d: %.1f s, origin %.2f lan\n", kind, rep, time.Since(start).Seconds(), g.uploaded(0))
+		for _, node := range g.nodes {
+			node.Close()
+		}
+	}
+}

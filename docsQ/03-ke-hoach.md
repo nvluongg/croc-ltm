@@ -10,11 +10,12 @@
 | Mục | Giá trị |
 |---|---|
 | Cập nhật lần cuối | 2026-12-23 |
-| Nhánh làm việc | `feat/swarm` (mới có trên máy, chưa push) |
+| Nhánh làm việc | `feat/swarm` (đã push tới `a21caed5`; các commit sau đó mới có trên máy) |
+| **Ngày demo** | **Chủ nhật 10/01/2027.** Ngừng thêm tính năng từ tối 03/01 |
 | Commit nền | `88fe70a4` (croc 11.7.5 + `nvl-group`) |
 | Đã xong | Phase 0–5, và Phase 6 trừ bước 2–4 của việc 6.4 |
 | Lỗi đã sửa | L1, L2 (`c8302f7a`), L3 (`497c53fb`), L4 (`8fb84d71`) |
-| **Tiếp theo** | **Việc 6.4, bước 2–4: đo trên 3–5 laptop.** Người làm trên các máy, không giao cho AI được ([cách làm](#64-việc-tiếp-theo-thử-trên-windows-và-nhiều-laptop)) |
+| **Tiếp theo** | **[Phase 8](#phase-8-máy-mạng-yếu-không-kéo-chậm-cả-nhóm)**, việc 8.1. Lịch cả đợt ở [đầu phần 5B](#5b-kế-hoạch-tới-ngày-demo-phase-813) |
 | Đang chờ quyết định | Các mục ở [phần 8](#8-việc-cần-bạn-và-nhóm-chốt) |
 
 ### Bảng tiến độ
@@ -31,7 +32,13 @@ Ký hiệu: ✅ xong · 🔄 đang làm · ⬜ chưa làm · ⏸️ tạm hoãn
 | 4 | Ghép vào `croc group --mode swarm` | 1, 2, 3, L | ✅ | `7ad0aa6e`, `d2b95bf8`, `cef5ac09` |
 | 5 | Xử lý lỗi, thoát sớm, tải tiếp | 4 | ✅ | `7ad0aa6e`, `d2b95bf8`, `cef5ac09` |
 | 6 | Log, report, đo đạc, thử trên nhiều laptop | 5 | 🔄 6.4: xong bước 1 (Windows), còn bước 2–4 | `795619f8`, `497c53fb`, `8fb84d71` |
-| 7 | Tuỳ chọn: qua Internet, relay phát lại | 6 | ⏸️ | |
+| 7 | Tuỳ chọn cũ: nối thẳng qua Internet, relay phát lại | 6 | ⏸️ không làm, lý do ở Phase 7 | |
+| 8 | Máy mạng yếu không kéo chậm cả nhóm | 6 | ⬜ | |
+| 9 | Các mạng khác nhau chia chunk cho nhau | 8 | ⬜ | |
+| 10 | Kiểm chứng: `-race`, mạng ảo Docker, laptop (gồm việc 6.4) | 8, 9 | ⬜ | |
+| 11 | Trang theo dõi trực tiếp | 9 | ⬜ | |
+| 12 | Mở lại nhóm khi người gửi hỏng hoặc đã thoát | 9 | ⬜ | |
+| 13 | Tài liệu, tập demo, vấn đáp | 10, 11 | ⬜ | |
 
 **Báo thành viên kia:** `src/group` đã bị sửa (L1, L2, và các điểm nối của swarm). `protocolVersion` tăng từ 1 lên 2, nên bản build cũ và mới **không vào chung một nhóm được**.
 
@@ -67,6 +74,7 @@ Mỗi phiên thêm **một dòng ở trên cùng**.
 
 | Ngày | Ai | Đã làm | Dừng ở đâu, lưu ý |
 |---|---|---|---|
+| 2026-12-23 | Claude | **Đọc lại toàn bộ swarm, tìm ra hai hạn chế nặng và đo được**: máy upload yếu kéo chậm cả nhóm (H1), các mạng khác nhau không chia chunk cho nhau (H2). Viết kế hoạch Phase 8–13 | Chưa sửa code. Bản mẫu cho Phase 8 đã thử ngoài repo, còn làm hỏng 2 test |
 | 2026-12-23 | Claude | **Xong bước 1 của việc 6.4: chạy được trên Windows 11.** Sửa L3, L4; sửa 4 test (xem 6.4); đo trên Windows, thử thư mục tiếng Việt, thoát sớm, tắt máy đột ngột, tải tiếp | Còn bước 2–4, cần người làm trên nhiều laptop. Một lần origin thoát chậm chưa rõ vì sao (xem 6.4). Chưa push |
 | 2026-12-23 | Claude | **Sửa L1, L2. Xong Phase 4, 5 và 6 (trừ 6.4)**: chạy được `croc group send --mode swarm`, gửi thư mục, thoát sớm, tải tiếp, qua relay giữa hai mạng; đo năm cách gửi bằng chương trình thật | Còn việc 6.4, cần người làm vì phải có nhiều máy. **Chưa chạy trên Windows lần nào** (mới biên dịch thử). Chưa push |
 | 2026-12-23 | Claude | **Xong Phase 2 và 3**: chọn chunk, super-seeding, kết nối mã hoá, `Node`. Tổng 64 test, chạy lặp 8 lần với `-race` | Chưa có lệnh để chạy tay; Phase 4 mới ghép vào `croc group`. Chưa chạy test trên Windows |
@@ -305,6 +313,8 @@ Lưới an toàn cuối cùng: dù mọi người đã về, phần đã tải k
 
 ## 5. Các phase
 
+> Phase 0–7 là phần đã làm. Phần sắp làm nằm ở [5B](#5b-kế-hoạch-tới-ngày-demo-phase-813).
+
 ### Phase 0: chuẩn bị ✅
 
 - [x] 0.1 Tạo `feat/swarm` từ croc 11.7.5
@@ -523,13 +533,150 @@ foreach ($p in "a","b","c","d","e") { if (Test-Path "logs\lap-$p") { "## Lần $
 
 ### Phase 7: tuỳ chọn
 
-Chỉ làm khi việc 6.4 đã xong, vì kết quả đo mới cho biết mục nào đáng làm. Mỗi mục độc lập với nhau.
+**Quyết định 2026-12-23: không làm 7.3 và 7.4 trước ngày demo.** Mục 7.5 được thay bằng Phase 12.
 
 - [x] 7.1 Tải tiếp sau khi tắt máy: đã chuyển thành việc 1.5 và 5.9.
 - [x] 7.2 Chunk qua relay: đã làm trong việc 5.4.
-- [ ] 7.3 **Chunk qua Internet:** đường Tailcat sẵn có của croc.
-- [ ] 7.4 **Relay phát lại 1→N** (ý tưởng trong tài liệu đề xuất ban đầu), cho trường hợp người nhận upload yếu.
-- [ ] 7.5 **Nhận người mới sau khi origin đã thoát:** cần cách để người vào muộn kiểm tra manifest, ví dụ origin ký manifest và hai bên so mã xác nhận.
+- [ ] 7.3 **Chunk qua Internet:** đường Tailcat sẵn có của croc. *Không làm:* phụ thuộc máy chủ của Tailscale, khó kiểm soát lúc demo. Phase 9 giải quyết phần chính (người gửi chỉ upload một lần) bằng relay sẵn có.
+- [ ] 7.4 **Relay phát lại 1→N**, cho trường hợp người nhận upload yếu. *Không làm:* phải sửa relay, mà relay công cộng thì không sửa được. Phase 8 làm trường hợp này đỡ nặng.
+- [x] 7.5 Nhận người mới sau khi origin đã thoát: chuyển thành Phase 12, cách làm đơn giản hơn (không cần ký manifest).
+
+---
+
+## 5B. Kế hoạch tới ngày demo (Phase 8–13)
+
+### Hạn chế nào, giải quyết ở đâu
+
+Số đo H1, H2 ở [02-so-sanh.md, mục 5](02-so-sanh.md#hai-hạn-chế-nặng-đo-ngày-2026-12-23-m15).
+
+| # | Hạn chế | Mức | Giải quyết | Kết quả mong đợi |
+|---|---|---|---|---|
+| H1 | Vài máy upload yếu kéo chậm cả nhóm: 5 s → 42–54 s | **Nặng** | Phase 8 | Khoảng 2 lần thời gian lý tưởng |
+| H2 | Các máy ở mạng khác nhau không chia chunk cho nhau; người gửi upload lại cho **từng mạng** | **Nặng**: kịch bản demo (a) dùng 4 mạng | Phase 9 | Người gửi upload khoảng 1 lần |
+| H3 | Chưa có số đo trên nhiều máy thật | **Nặng** | Phase 10 | Bảng số đo từ 3–5 laptop |
+| H4 | Wifi chung, không giới hạn tốc độ: có thể không nhanh hơn `par` | Vừa, giới hạn vật lý | Đo ở 10.5, rồi quyết định 10.6 | Có số thật; làm UDP multicast nếu đáng |
+| H5 | Không nhìn thấy swarm đang chạy thế nào | Vừa | Phase 11 | Trang web trực tiếp |
+| H6 | Người gửi tắt đột ngột hoặc đã thoát thì nhóm không nhận thêm ai, thiếu chunk thì dừng | Vừa | Phase 12 | Mở lại nhóm với **cùng mã**, ai đủ dữ liệu cũng làm được |
+| H7 | Chưa chạy lại `-race` sau Phase 4–6 | Vừa | 10.1 | Không có cảnh báo |
+| H8 | Tài liệu demo và build chưa có swarm | Nhẹ | Phase 13 | |
+| H9 | Origin có lần thoát chậm, chưa rõ vì sao | Nhẹ | 10.2 | Tìm ra, hoặc ghi rõ đã thử bao nhiêu lần |
+| H10 | Hai người cùng bịa có thể làm một người bị cấm oan | Nhẹ | **Chấp nhận**, ghi vào phần vấn đáp | Người có mã nhóm là người được mời; dữ liệu của người khác vẫn đúng |
+
+### Lịch
+
+Phần viết code không phải chỗ chậm. Chỗ chậm là hẹn đủ người để đo, và để cả nhóm hiểu code trước khi vấn đáp.
+
+| Ngày | Claude làm | Nhóm làm |
+|---|---|---|
+| T4–T5, 23–24/12 | Phase 8 | Hẹn lịch đo cuối tuần; mượn switch và dây mạng nếu được |
+| T6, 25/12 | Phase 9; bản build để đo | Cài sẵn exe và firewall trên từng máy (6.4, bước 2) |
+| **T7–CN, 26–27/12** | 10.1–10.3 | **Đo laptop lần 1** (10.4, 10.5) |
+| T2, 28/12 | Điền số; đề xuất làm multicast hay không (10.6) | Chốt 10.6 |
+| T3–T4, 29–30/12 | Phase 11 | Đọc code phần mình được chia (13.4) |
+| T5–T6, 31/12–01/01 | Phase 12; 10.6 nếu đã chốt làm | |
+| **T7–CN, 02–03/01** | Sửa lỗi tìm được | **Đo lần 2 bằng bản cuối, tập demo lần 1**. Tối 03/01: ngừng thêm tính năng |
+| 04–08/01 | Phase 13; chỉ sửa lỗi | Học phần vấn đáp, hỏi thử nhau |
+| T7, 09/01 | | Tổng duyệt đúng phòng hoặc đúng loại mạng sẽ dùng; quay video dự phòng |
+| **CN, 10/01** | | **Demo** |
+
+**Trễ thì bỏ theo thứ tự:** 10.6 multicast → 12.4 tự động kế nhiệm → 11.6 phát lại → cả Phase 12. **Không bỏ** Phase 8, 9, 10.4 và 13.
+
+**Quy tắc chung của đợt này:** mỗi việc một commit, có test. Phase 8 và 9 phải qua hết trước buổi đo lần 1, vì đổi cách chọn chunk thì số đo cũ không dùng được nữa. `protocolVersion` tăng **một lần** lên 3 ở Phase 9, và lúc đó thêm luôn các trường mà Phase 11 cần.
+
+---
+
+### Phase 8: máy mạng yếu không kéo chậm cả nhóm
+
+**Nguyên nhân** (đã đọc code và đo):
+1. `betterPeer` (`src/swarm/picker.go`) chọn máy theo số yêu cầu đang chờ, không theo tốc độ. Máy nhận xin tối đa 8 chunk cùng lúc, mỗi nguồn tối đa 4, nên hai máy yếu giữ được hết 8 chỗ.
+2. `Reveal` (`src/swarm/seeder.go`) giao chunk mới ngay khi máy đó **tải xong** chunk cũ. Máy tải nhanh nhưng upload yếu ôm nhiều chunk hiếm mà không chia kịp.
+3. `endgame` chỉ chạy khi còn chỗ xin trống. Tám chỗ bị giữ hết thì nó không cứu được.
+
+- [ ] 8.1 **Test trước, sửa sau.** Cho mô phỏng ở `sim_test.go` có tốc độ upload riêng từng máy, thêm các ca: 2/6 máy yếu, 3/6 máy yếu, một máy nhận yêu cầu mà không gửi gì. Đếm theo nhịp chứ không theo giây, để test không chập chờn. Test phải hỏng với code hiện tại.
+- [ ] 8.2 **Xin vừa sức từng máy** (`picker.go`): đo giây/chunk của từng nguồn (trung bình trượt), xin mỗi nguồn số chunk nó gửi được trong khoảng 1 s (từ 1 đến 4), chọn nguồn có thời gian chờ ngắn nhất.
+- [ ] 8.3 **Chỉ giao tiếp khi đã chia sẻ** (`seeder.go`): chunk vẫn chiếm chỗ của một máy cho tới khi có **máy khác** trong cụm cũng có nó. BitTorrent làm super-seeding theo cách này. Máy ở một mình trong cụm, hoặc đang gửi `NEED`, thì không áp dụng.
+- [ ] 8.4 **Không chờ máy im lặng:** chunk chờ quá lâu so với tốc độ của nguồn thì xin nguồn khác, kể cả khi chưa tới cuối. Máy bị ngắt vì im lặng thì khi nối lại chỉ được xin 1 chunk.
+- [ ] 8.5 **`croc group join --throttleUpload 256k`**: mỗi thành viên tự giới hạn upload của máy mình. Người dùng 4G cần nó, và nhờ nó mới đo được "một máy yếu" trên laptop thật. Lấy giá trị nhỏ hơn giữa giới hạn này và giới hạn của origin.
+- [ ] 8.6 Đưa hai bài đo ([mang-yeu-1.go.txt](minh-chung/mang-yeu-1.go.txt), [mang-yeu-2.go.txt](minh-chung/mang-yeu-2.go.txt)) vào `perf_test.go`, đo lại 3 lần mỗi ca, thêm vào `02-so-sanh.md`.
+
+**Lưu ý từ bản mẫu:** 2 test có sẵn hỏng. `TestSeederRevealsEachChunkOnce` kiểm tra đúng luật cũ mà 8.3 cố ý thay, nên phải viết lại theo luật mới. `TestPickPrefersMembersOverOrigin` hỏng vì bản mẫu chỉ xin 2 chunk khi chưa biết tốc độ; ưu tiên sửa code để giữ nguyên test này.
+
+**Xong khi** (20 MiB, 4 MiB/s, máy yếu 0,25 MiB/s): 6 máy đều nhanh vẫn ≤ 5,5 s; 2/6 máy yếu trung bình ≤ 12 s; 3/6 máy yếu trung bình ≤ 15 s; origin upload ≤ 1,6 lần. Mọi test cũ của `src/swarm`, `src/group` qua, lặp 3 lần.
+
+---
+
+### Phase 9: các mạng khác nhau chia chunk cho nhau
+
+**Nguyên nhân:** `swarmRelayPairs` (`src/group/swarm_origin.go`) chỉ ghép **origin** với đại diện của từng cụm. Đại diện hai cụm khác nhau không gặp nhau, và origin hé lộ mỗi chunk một lần **cho mỗi cụm**. Bốn mạng thì người gửi upload bốn lần, giống `par`. Khi mỗi người ở một mạng, người gửi cũng không thoát sớm được, vì máy chưa xong không nối tới hai thành viên đủ dữ liệu nào.
+
+**Thiết kế:** mỗi cụm có một đại diện chính và một dự phòng (cụm của origin thì origin là đại diện chính). Đại diện các cụm gặp nhau từng cặp qua room trên relay, dùng lại `relayMeeting`. Chunk mới từ một cụm đi sang cụm khác qua đại diện, rồi lan trong LAN. Tổng dữ liệu qua relay **không tăng**: mỗi cụm vẫn nhận một bản, chỉ khác người upload.
+
+- [ ] 9.1 Tách phần chọn cặp thành hàm thuần `relayPlan(clusters)`, có test bảng: 1, 2, 4, 10 cụm; cụm một máy; đại diện rớt.
+- [ ] 9.2 Giới hạn số room: tới 5 cụm thì mọi đại diện chính gặp nhau; nhiều hơn thì mỗi cụm chỉ nối vài cụm khác (vòng tròn thêm đường tắt), sao cho mỗi máy có tối đa 6 kết nối qua relay. Lý do: relay công cộng cho 30 lượt vào room mỗi phút mỗi IP và tối đa 128 room.
+- [ ] 9.3 Origin coi các cụm đã nối qua relay là **một nhóm** khi hé lộ chunk. Cụm nào chưa nối được với cụm khác thì vẫn tính riêng như hiện nay.
+- [ ] 9.4 Picker biết nguồn nào ở LAN, nguồn nào qua relay: ưu tiên LAN → thành viên qua relay → origin. Đại diện dự phòng chỉ xin qua relay khi trong LAN không còn gì để xin, để một chunk không đi qua relay hai lần vào cùng một cụm.
+- [ ] 9.5 Test bằng relay thật chạy trong test: 4 mạng, mỗi mạng một máy; 2 mạng có 3 máy, tắt đại diện chính giữa chừng; relay từ chối vì quá lượt; người gửi thoát sớm khi các máy khác mạng. `TestSwarmTwoClusters` và `TestSwarmPortBlockedUsesRelay` giữ nguyên điều kiện.
+- [ ] 9.6 Tăng `protocolVersion` lên 3, thêm vào tin tiến độ danh sách `chunk nào, nhận từ ai` kể từ tin trước (cho Phase 11).
+
+**Xong khi:** 4 máy ở 4 mạng, 20 MiB, 4 MiB/s: origin upload ≤ 1,3 lần (hiện 4,00), thời gian ≤ 8 s (hiện 20 s). Đo với relay chạy trên cùng máy.
+
+---
+
+### Phase 10: kiểm chứng
+
+- [ ] 10.1 **`-race`**: chạy trong Docker bằng image `golang` (có sẵn gcc; máy Windows và WSL ở đây đều chưa có gcc). Chạy `go test -race ./src/swarm ./src/group`, lặp 3 lần.
+- [ ] 10.2 **H9:** lặp kịch bản thoát sớm 300 lần; lần nào `origin.Run` trả về chậm hơn 1 s thì tự ghi stack mọi goroutine.
+- [ ] 10.3 **Mạng ảo bằng Docker**: mỗi máy một container có IP riêng, dùng `tc` để đặt tốc độ, độ trễ, tỉ lệ mất gói. Việc đầu tiên là thử xem Docker Desktop trên máy này có cho dùng `tc netem` không; không được thì bỏ mục này. Các ca: đều nhau; 2 máy yếu; 4 mạng tách nhau; trễ 100 ms và mất 1 % gói; rút mạng một máy. Lưu script để ai cũng chạy lại được. **Không** dùng nó để kết luận về wifi, vì nó không mô phỏng sóng dùng chung.
+- [ ] 10.4 **Laptop lần 1** (người làm): theo [6.4](#64-việc-tiếp-theo-thử-trên-windows-và-nhiều-laptop), lần a, b, d, e; có switch thì thêm c. Thêm **lần f**: như lần a, nhưng một máy nhận chạy `--throttleUpload 256k`. Lần e giờ là ca quan trọng, vì nó kiểm tra Phase 9.
+- [ ] 10.5 **Đo thử UDP multicast** trong cùng buổi: chương trình nhỏ, một máy phát, các máy khác đếm số gói nhận được ở vài tốc độ. Mất khoảng 10 phút.
+- [ ] 10.6 **Quyết định về H4 (28/12).** Trên wifi, mỗi bản sao giữa hai máy phải đi qua router, nên càng nhiều người nhận càng tốn sóng, bất kể ai gửi. Muốn vượt giới hạn này thì phải phát **một lần cho mọi người cùng nghe**, tức UDP multicast.
+  - *Chỉ làm khi* 10.5 cho thấy multicast nhanh hơn swarm ở lần b ít nhất 2 lần, và mất gói dưới 5 %. Nhiều router phát multicast ở tốc độ rất thấp, nên khả năng không đạt là đáng kể.
+  - *Nếu làm:* origin phát mỗi chunk một lần bằng multicast, mã hoá bằng khoá nhóm. Chunk nào thiếu gói thì xin lại qua swarm như bình thường; SHA-256 từng chunk đã có sẵn để kiểm tra. Tắt mặc định, bật bằng cờ.
+  - *Nếu không làm:* đưa số đo vào báo cáo để giải thích giới hạn. Đây vẫn là một kết quả tốt để trình bày.
+
+**Xong khi:** `02-so-sanh.md` có bảng riêng cho nhiều laptop, ghi rõ cả ca swarm không nhanh hơn.
+
+---
+
+### Phase 11: trang theo dõi trực tiếp
+
+`croc group send --mode swarm --ui` mở một trang web trên máy người gửi, chiếu lên màn hình lúc demo.
+
+- [ ] 11.1 Máy chủ HTTP trong chương trình (`net/http`), chỉ nghe `127.0.0.1`. Cập nhật mỗi giây bằng Server-Sent Events: một kết nối HTTP giữ mở, máy chủ đẩy dữ liệu xuống.
+- [ ] 11.2 Trang gồm: các máy xếp theo cụm mạng, mũi tên dày theo tốc độ, nét khác nhau cho LAN và relay; **bản đồ chunk** của từng máy, tô màu theo nguồn; người gửi đã upload mấy lần; các sự kiện (máy rớt, chunk giả, bàn giao).
+- [ ] 11.3 Một file HTML nhúng vào exe (`go:embed`), không tải gì từ Internet, vì lúc demo có thể không có mạng.
+- [ ] 11.4 An toàn: chỉ đọc, chỉ nhận `GET`, kiểm tra `Host` để trang web khác không đọc trộm được, không đưa mã nhóm hay khoá nào ra trang. Mở rộng `TestGroupNoSecretsOnScreen` để quét cả dữ liệu của trang.
+- [ ] 11.5 Phía máy nhận: thanh tiến độ một dòng kèm tốc độ, thay cho một dòng mỗi 5 s.
+- [ ] 11.6 **Phát lại:** ghi dữ liệu của trang vào log, `croc group report --replay <log>` chiếu lại y hệt. Đây là phương án dự phòng khi mạng ở phòng demo hỏng.
+
+**Xong khi:** gửi cho 4 máy, nhìn trang là chỉ ra được chunk nào đi từ thành viên sang thành viên; đóng trình duyệt giữa chừng không ảnh hưởng việc gửi; bật `--ui` không làm chậm quá 5 %.
+
+---
+
+### Phase 12: mở lại nhóm khi người gửi hỏng hoặc đã thoát
+
+**Ý chính:** ai giữ **đủ dữ liệu** đều mở lại được nhóm với **cùng mã**. Một cơ chế giải quyết cả ba việc: người gửi tắt đột ngột rồi bật lại, người vào muộn sau khi người gửi đã thoát, và hai máy trực cùng tắt.
+
+- [ ] 12.1 `croc group send --reuse-code`: lấy mã nhóm từ `CROC_SECRET` thay vì sinh mã mới. Từ chối nếu nhóm đó đang có người gửi.
+- [ ] 12.2 Thành viên mất người gửi thì **vừa** trao đổi tiếp **vừa** thử vào lại nhóm bằng mã cũ, giãn dần để không vượt giới hạn của relay. Vào được thì so mã manifest: khớp thì giữ phần đã tải và nhận khoá mới; khác thì từ chối và báo rõ.
+- [ ] 12.3 In **mã kiểm tra** ngắn (tính từ manifest) ở mọi máy, để người vào muộn so bằng mắt hoặc hỏi nhau. Lý do: ai có mã nhóm cũng mở lại nhóm được, nên cần một cách biết đúng là dữ liệu cũ. Máy đang tải dở thì đã tự kiểm tra ở 12.2.
+- [ ] 12.4 **Tự động kế nhiệm:** mất người gửi thì máy đủ dữ liệu có ID nhỏ nhất tự mở lại nhóm; nó cũng hỏng thì tới máy kế tiếp. Chỉ làm khi 12.1–12.3 đã chắc.
+- [ ] 12.5 Test: tắt người gửi khi chưa ai đủ dữ liệu, bật lại, mọi máy xong và không tải lại chunk đã có; người vào muộn nhận từ người mở lại; người mở lại dùng file khác thì bị từ chối; hai máy cùng mở lại một lúc.
+
+**Xong khi:** demo được cảnh *tắt máy người gửi giữa chừng, bật lại, cả nhóm tự nối lại và xong*.
+
+---
+
+### Phase 13: tài liệu, tập demo, vấn đáp
+
+- [ ] 13.1 Viết lại [DEMO.md](../docs/DEMO.md) cho swarm, giữ ba phương án (a), (b), (c). Các cảnh: so `p2p` với `swarm` có trang theo dõi; một máy gửi chunk giả; tắt người gửi rồi mở lại; Wireshark ở cổng 9050–9059.
+- [ ] 13.2 Sửa [THU_NHOM.md](../docs/THU_NHOM.md) và [BUILD_GUI_NHOM.md](../docs/BUILD_GUI_NHOM.md): nhánh, phiên bản, 5 rule firewall. Tạo lại `docs/test-baseline-windows.txt`.
+- [ ] 13.3 Báo cáo: bài toán → croc gốc làm gì → ba bước cải tiến (`p2p`, swarm, thích ứng) → số đo → giới hạn. Phần H1 và H2 nên kể đủ: đo ra vấn đề, tìm nguyên nhân, sửa, đo lại.
+- [ ] 13.4 Chia phần để ai cũng giải thích được code: (1) relay, room, PAKE, kênh điều khiển; (2) manifest, bitfield, lưu và tải tiếp; (3) chọn chunk, super-seeding, thích ứng tốc độ; (4) kết nối mã hoá, cụm mạng, relay giữa các mạng, trang theo dõi. Mỗi phần có khoảng 10 câu hỏi kèm trả lời ngắn và chỗ trong code.
+- [ ] 13.5 Tập đủ hai lần, bấm giờ. Có một lần **cố ý rút mạng** để tập xử lý sự cố.
+- [ ] 13.6 Gộp nhánh, khi nhóm đồng ý. `nvl-group` hiện nằm trọn trong `feat/swarm`, nên nếu nhánh đó không có commit mới thì gộp không xung đột.
+
+**Xong khi:** một người không làm phần swarm chạy được demo chỉ bằng `DEMO.md`.
 
 ---
 
@@ -558,7 +705,10 @@ Trước khi mở Pull Request, `AGENTS.md` của repo yêu cầu chạy `go fix
 | Goroutine bị treo hoặc rò rỉ | Trung bình | `-race`; test đếm goroutine sau khi đóng; mọi lần chờ đều nghe `ctx` |
 | Firewall Windows chặn cổng mới | Trung bình | Đã cập nhật `firewall.ps1`; không nối được thì tự đi qua relay sau 8 s |
 | Xung đột với người làm nhánh khác | Trung bình | Code mới ở file riêng; gộp gốc chung hằng tuần |
-| Nhóm khó giải thích code khi thầy hỏi | Trung bình | Mỗi phase tách được để một người phụ trách và trình bày |
+| Nhóm khó giải thích code khi thầy hỏi | Trung bình | Mỗi phase tách được để một người phụ trách và trình bày; việc 13.4 |
+| Không hẹn đủ người để đo cuối tuần 26–27/12 | Trung bình | Đo với 3 máy cũng được; lùi tới 02–03/01 là muộn nhất |
+| Thêm tính năng sát ngày làm hỏng phần đang chạy | Trung bình | Ngừng thêm từ tối 03/01; giữ bản exe đã đo lần 2 làm bản demo |
+| Mạng phòng demo chặn các máy nối với nhau | Trung bình | Hotspot riêng, relay trên laptop; phát lại log (11.6) |
 | Cả hai máy trực cùng tắt đột ngột | Thấp | Tải tiếp phần còn thiếu (mục 4.11) |
 
 ---
@@ -568,8 +718,10 @@ Trước khi mở Pull Request, `AGENTS.md` của repo yêu cầu chạy `go fix
 | # | Câu hỏi | Đề xuất | Cần trước |
 |---|---|---|---|
 | 1 | Brief của nhóm đang để "chia mảnh kiểu BitTorrent" **ngoài phạm vi** (mục 2, D6). Nhóm có đồng ý mở lại không? | Đồng ý. Đã làm thành chế độ riêng, `p2p` vẫn là mặc định và không đổi | Trước khi gộp vào nhánh chung |
-| 2 | Hạn nộp hoặc demo tiếp theo là ngày nào? | Quyết định có làm Phase 7 không | Phase 7 |
+| 2 | ~~Hạn nộp hoặc demo tiếp theo là ngày nào?~~ | **10/01/2027** (chốt 2026-12-23) | – |
 | 3 | ~~Ai sửa L1 và L2?~~ | **Đã sửa** (`c8302f7a`) | – |
-| 6 | Khi nào push `feat/swarm` và gộp với nhánh của thành viên kia? | Bước 1 đã xong, **có thể quyết định ngay** | – |
+| 6 | Khi nào gộp `feat/swarm` với nhánh của thành viên kia? | Đã push ngày 2026-12-23. Gộp sau buổi đo lần 2 (việc 13.6) | 13.6 |
+| 7 | Có làm UDP multicast không? | Chờ số đo ở 10.5 | 28/12 |
+| 8 | Ai phụ trách phần nào khi vấn đáp? | Bốn phần ở 13.4 | 29/12 |
 | 4 | Có mấy laptop để đo, dùng wifi hay dây? | Ít nhất 4 máy; có switch dây càng tốt | 6.4 |
 | 5 | ~~Cần mấy người nhận đủ thì origin được thoát?~~ | **Đã chốt: 2** (2026-12-23) | – |
