@@ -172,6 +172,9 @@ func (o *Origin) onProbeResult(m *memberState, r probeResultMsg) {
 		line += " KHÔNG nối được " + strings.Join(fail, ", ")
 	}
 	o.printf("%s", line)
+	if o.swarm != nil {
+		o.swarm.dirty = true
+	}
 	if o.started {
 		o.printClusters(false) // member vào muộn: in lại nếu cụm thay đổi
 	}

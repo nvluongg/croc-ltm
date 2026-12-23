@@ -75,6 +75,16 @@ const (
 	TypeGroupCancel      Type = "group-cancel"
 	TypeGroupHeartbeat   Type = "group-heartbeat"
 	TypeGroupFinished    Type = "group-finished"
+
+	// Messages of `croc group --mode swarm` (src/group/swarm_*.go).
+	TypeGroupSwarmManifest   Type = "group-swarm-manifest"
+	TypeGroupSwarmPeers      Type = "group-swarm-peers"
+	TypeGroupSwarmProgress   Type = "group-swarm-progress"
+	TypeGroupSwarmBad        Type = "group-swarm-bad"
+	TypeGroupSwarmDone       Type = "group-swarm-done"
+	TypeGroupSwarmFailed     Type = "group-swarm-failed"
+	TypeGroupSwarmHandover   Type = "group-swarm-handover"
+	TypeGroupSwarmHandoverOK Type = "group-swarm-handover-ok"
 )
 
 // FeatureGroupControl marks the unencrypted PAKE request that opens a

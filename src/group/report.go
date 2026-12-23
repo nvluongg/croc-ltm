@@ -53,7 +53,9 @@ type logLine struct {
 	DurationMs    int64       `json:"durationMs"`
 	ElapsedMs     int64       `json:"elapsedMs"`
 	TotalMs       int64       `json:"totalMs"`
-	Members       []logMember `json:"members"` // chỉ có ở group_finished
+	Members       []logMember `json:"members"`     // chỉ có ở group_finished và swarm_handover
+	OriginBytes   int64       `json:"originBytes"` // chế độ swarm: byte gửi thật
+	MemberBytes   int64       `json:"memberBytes"`
 	Clusters      []struct {
 		Label   string `json:"label"`
 		Members []int  `json:"members"`
@@ -86,6 +88,11 @@ type runReport struct {
 	memberFail int
 	sameDone   int // lượt thành công trong cùng cụm
 	crossDone  int // lượt thành công giữa hai cụm
+	// Chế độ swarm không có lượt, nên đếm byte đã gửi thật.
+	originBytes int64
+	memberBytes int64
+	badChunks   int
+	handedOver  bool // origin thoát sớm, các member tự làm tiếp
 }
 
 // member trả về thành viên id, tạo mới nếu chưa có.
@@ -181,11 +188,27 @@ func (r *runReport) apply(line logLine) {
 			r.crossDone++
 		}
 	case logTransferFailed:
+		if r.mode == modeSwarm {
+			r.member(line.Target).Status = statusFailed
+			return
+		}
 		if line.Source == originID {
 			r.originFail++
 		} else {
 			r.memberFail++
 			r.member(line.Source).SendFailed++
+		}
+	case logSwarmMemberDone:
+		m := r.member(line.Member)
+		m.Status, m.ElapsedMs, m.TransferMs, m.Route = statusDone, line.ElapsedMs, line.DurationMs, line.Route
+	case logSwarmBadChunk:
+		r.badChunks++
+		r.member(line.Member).SendFailed++
+	case logSwarmHandover:
+		r.handedOver, r.totalMs = true, line.TotalMs
+		r.originBytes, r.memberBytes = line.OriginBytes, line.MemberBytes
+		for _, summary := range line.Members {
+			*r.member(summary.ID) = summary
 		}
 	case logHolderBanned:
 		r.member(line.Member).Banned = true
@@ -195,6 +218,7 @@ func (r *runReport) apply(line logLine) {
 		}
 	case logGroupFinished:
 		r.finished, r.totalMs = true, line.TotalMs
+		r.originBytes, r.memberBytes = line.OriginBytes, line.MemberBytes
 		for _, summary := range line.Members { // bảng tổng kết của origin là chuẩn nhất
 			*r.member(summary.ID) = summary
 		}
@@ -234,6 +258,9 @@ func Report(out io.Writer, args []string, opts ReportOptions) error {
 	fmt.Fprintf(out, "\nCác lần chạy (%d):\n\n", len(runs))
 	runsTable(runs).print(out, opts.Markdown)
 	fmt.Fprintln(out, "\"Cùng / khác cụm\": số lượt thành công mà bên nhận nối thẳng được / không nối thẳng được tới bên gửi (theo probe).")
+	if slices.ContainsFunc(runs, func(r *runReport) bool { return r.mode == modeSwarm }) {
+		fmt.Fprintln(out, "Chế độ swarm không có \"lượt\": cột gửi là số byte đã gửi thật, cột hỏng là số chunk sai bị phát hiện.")
+	}
 
 	if len(runs) == 1 || opts.Detail {
 		for _, run := range runs {
@@ -301,7 +328,7 @@ func (r *runReport) throttleText() string {
 		return "-"
 	}
 	text := speedText(r.throttle)
-	if r.mode == modeP2P && r.scope == throttleOriginOnly {
+	if (r.mode == modeP2P || r.mode == modeSwarm) && r.scope == throttleOriginOnly {
 		text += " (chỉ origin)"
 	}
 	return text
@@ -311,6 +338,8 @@ func (r *runReport) totalText() string {
 	switch {
 	case r.finished:
 		return seconds(r.totalMs)
+	case r.handedOver:
+		return seconds(r.totalMs) + " (origin thoát sớm)"
 	case r.aborted:
 		return "dừng giữa chừng"
 	default:
@@ -334,18 +363,62 @@ func runsTable(runs []*runReport) reportTable {
 		"Lần chạy", "Chế độ", "N", "File", "Giới hạn", "Tổng (s)", "Origin gửi", "Thành viên gửi", "Cùng / khác cụm", "Lượt hỏng",
 	}}
 	for _, r := range runs {
-		t.rows = append(t.rows, []string{
-			r.groupID, r.modeText(), fmt.Sprint(len(r.members)), mibText(r.bytes), r.throttleText(), r.totalText(),
-			fmt.Sprintf("%d lượt, %s", r.originSent, mibText(int64(r.originSent)*r.bytes)),
+		sent := []string{
+			fmt.Sprintf("%d lượt, %s", r.originSent, mibText(r.originUpload())),
 			fmt.Sprintf("%d lượt", r.memberSent),
 			fmt.Sprintf("%d / %d", r.sameDone, r.crossDone),
 			fmt.Sprint(r.originFail + r.memberFail),
+		}
+		if r.mode == modeSwarm { // không có lượt: đếm byte và chunk
+			sent = []string{mibText(r.originBytes), mibText(r.memberBytes), "-", fmt.Sprintf("%d chunk", r.badChunks)}
+		}
+		t.rows = append(t.rows, append([]string{
+			r.groupID, r.modeText(), fmt.Sprint(len(r.members)), mibText(r.bytes), r.throttleText(), r.totalText(),
+		}, sent...))
+	}
+	return t
+}
+
+// originUpload: số byte origin đã gửi. Chế độ swarm đếm được số thật; các chế độ
+// khác tính theo số lượt thành công.
+func (r *runReport) originUpload() int64 {
+	if r.mode == modeSwarm {
+		return r.originBytes
+	}
+	return int64(r.originSent) * r.bytes
+}
+
+// swarmMembersTable: chế độ swarm nhận từ nhiều máy cùng lúc, nên bảng cho biết
+// nhận bao nhiêu từ ai thay vì "nhận từ" một nguồn.
+func swarmMembersTable(r *runReport) reportTable {
+	t := reportTable{header: []string{
+		"#", "Thành viên", "Cụm", "Kết quả", "Xong lúc (s)", "Từ origin", "Từ thành viên khác", "Đã gửi đi", "Bị báo gửi sai",
+	}}
+	for _, id := range slices.Sorted(slices.Values(r.order)) {
+		m := r.members[id]
+		cluster := m.Cluster
+		if cluster == "" {
+			cluster = r.clusterOf[m.ID]
+		}
+		elapsed, status := "-", m.Status
+		if m.Status == statusDone {
+			elapsed = seconds(m.ElapsedMs)
+		}
+		if m.Banned {
+			status += " (bị cấm)"
+		}
+		t.rows = append(t.rows, []string{
+			fmt.Sprint(m.ID), m.Name, orDash(cluster), status, elapsed,
+			mibText(m.FromOrigin), mibText(m.FromMembers), mibText(m.Uploaded), fmt.Sprint(m.SendFailed),
 		})
 	}
 	return t
 }
 
 func membersTable(r *runReport) reportTable {
+	if r.mode == modeSwarm {
+		return swarmMembersTable(r)
+	}
 	t := reportTable{header: []string{
 		"#", "Thành viên", "Cụm", "Kết quả", "Xong lúc (s)", "Lượt cuối (s)", "Nhận từ", "Đường", "Số lần thử", "Gửi tiếp xong", "Gửi tiếp hỏng",
 	}}
@@ -413,12 +486,12 @@ func averagesTable(runs []*runReport) reportTable {
 		s.count++
 		s.total += r.totalMs
 		s.min, s.max = min(s.min, r.totalMs), max(s.max, r.totalMs)
-		s.originBytes += int64(r.originSent) * r.bytes
-		s.failed += r.originFail + r.memberFail
+		s.originBytes += r.originUpload()
+		s.failed += r.originFail + r.memberFail + r.badChunks
 		s.sameDone += r.sameDone
 		s.crossDone += r.crossDone
 	}
-	modeRank := map[string]int{modeSeq: 0, modePar: 1, modeP2P: 2}
+	modeRank := map[string]int{modeSeq: 0, modePar: 1, modeP2P: 2, modeSwarm: 3}
 	sort.Slice(order, func(i, j int) bool {
 		a, b := order[i], order[j]
 		switch {

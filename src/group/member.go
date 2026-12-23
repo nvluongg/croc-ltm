@@ -17,11 +17,15 @@ import (
 )
 
 // tempDirName là thư mục tạm (nằm trong thư mục nhận) của croc group:
+//
 //   - luot-N: file đang nhận ở lượt N. Chỉ khi đúng kích thước và SHA-256 mới
 //     được chuyển ra thư mục nhận.
+//
 //   - demo-sai: bản sao bị sửa 1 byte (chỉ khi chạy --corrupt-forward).
 //
-// Cả thư mục bị xóa khi member kết thúc.
+//   - swarm-xxxx: phần tải dở ở chế độ swarm (swarm_member.go).
+//
+// Khi member kết thúc, mọi thứ bị xóa trừ phần tải dở của swarm (cleanTemp).
 const tempDirName = ".croc-group"
 
 // MemberConfig là các thiết lập của thành viên (`croc group join`).
@@ -36,6 +40,11 @@ type MemberConfig struct {
 	// đã bị sửa 1 byte, để thấy bên nhận phát hiện sai SHA-256 và origin cấm
 	// máy này làm nguồn (mục 10 của brief). File của chính máy này vẫn đúng.
 	CorruptForward bool
+	// Leave: mỗi lần nhận được một giá trị là người dùng nhấn Enter để xin về
+	// (chỉ chế độ swarm, xem swarm_leave.go). nil = không dùng.
+	Leave <-chan struct{}
+	// LeaveWhenDone: tự xin về ngay khi nhận xong (chỉ chế độ swarm).
+	LeaveWhenDone bool
 }
 
 // MemberResult là kết quả khi nhóm đã hoàn tất.
@@ -56,6 +65,12 @@ type member struct {
 	corrupt  bool
 	probe    *probeListener // cổng probe của máy này (nil nếu không mở được)
 	probeKey []byte         // BÍ MẬT: khóa probe nhận từ origin
+	swarm    *memberSwarm   // chế độ swarm (swarm_member.go); nil ở chế độ khác
+
+	// Xin về ở chế độ swarm (swarm_leave.go).
+	leaveSignal   chan struct{}
+	leaveWhenDone bool
+	saidStay      bool
 
 	// mu bảo vệ các trường bên dưới: vòng đọc tin, goroutine nhận và các
 	// goroutine gửi tiếp cùng dùng chúng.
@@ -102,8 +117,11 @@ func RunMember(ctx context.Context, cfg MemberConfig) (*MemberResult, error) {
 		outDir:   outDir,
 		corrupt:  cfg.CorruptForward,
 		sending:  map[int]context.CancelFunc{},
+
+		leaveSignal:   make(chan struct{}, 1),
+		leaveWhenDone: cfg.LeaveWhenDone,
 	}
-	defer os.RemoveAll(filepath.Join(outDir, tempDirName))
+	defer mem.cleanTemp()
 	if mem.corrupt {
 		mem.printf("[DEMO] Máy này sẽ CỐ Ý SỬA 1 BYTE khi gửi tiếp cho người khác (--corrupt-forward).")
 	}
@@ -125,9 +143,14 @@ func RunMember(ctx context.Context, cfg MemberConfig) (*MemberResult, error) {
 		mem.printf("[!] Không mở được cổng probe (%v): máy khác sẽ không nối thẳng tới máy này được.", err)
 	}
 	defer mem.probe.close()
+	mem.swarm, err = openSwarmPort()
+	if err != nil {
+		mem.printf("[!] Không mở được cổng để trao đổi chunk: %v", err)
+	}
+	defer func() { mem.swarm.close() }()
 	err = mem.ctl.send(message.TypeGroupHello, helloMsg{
 		Name: name, ObservedIP: mem.ctl.observedIP, RouteIP: mem.ctl.localIP, LANIPs: lanIPs(),
-		ProbePort: mem.probe.port(),
+		ProbePort: mem.probe.port(), SwarmPort: mem.swarm.port(),
 	})
 	if err != nil {
 		return nil, err
@@ -135,15 +158,25 @@ func RunMember(ctx context.Context, cfg MemberConfig) (*MemberResult, error) {
 	if err := mem.readWelcome(); err != nil {
 		return nil, err
 	}
+	if mem.welcome.Mode != modeSwarm {
+		mem.swarm.close()
+		mem.swarm = nil
+	} else if mem.swarm == nil {
+		return nil, errors.New("không mở được cổng nào để trao đổi chunk")
+	}
 	mem.name = name
-	mem.printf("Đã vào nhóm: bạn là thành viên #%d. File: %s (%.1f MiB), SHA-256 %s…",
-		mem.welcome.MemberID, mem.welcome.FileName, float64(mem.welcome.Size)/(1<<20), mem.welcome.SHA256[:16])
+	what, hash := "File", "SHA-256"
+	if mem.welcome.Folder {
+		what, hash = "Thư mục", "mã nội dung"
+	}
+	mem.printf("Đã vào nhóm: bạn là thành viên #%d. %s: %s (%.1f MiB), %s %s…",
+		mem.welcome.MemberID, what, mem.welcome.FileName, float64(mem.welcome.Size)/(1<<20), hash, mem.welcome.SHA256[:16])
 	if given := mem.welcome.Name; given != "" && given != name {
 		mem.printf("[!] Tên %q đã có máy khác trong nhóm dùng; origin gọi máy này là %q.", name, given)
 		mem.name = given
 	}
 	mem.printf("IP card mạng thật: %s; cổng probe %d.", strings.Join(lanIPs(), ", "), mem.probe.port())
-	if mem.welcome.Throttle != "" && mem.welcome.Mode == modeP2P {
+	if mem.welcome.Throttle != "" && (mem.welcome.Mode == modeP2P || mem.welcome.Mode == modeSwarm) {
 		mem.printf("Origin đặt giới hạn %s/s cho máy này khi gửi tiếp cho người khác.", mem.welcome.Throttle)
 	}
 	mem.printf("Đang chờ origin bắt đầu gửi...")
@@ -152,9 +185,14 @@ func RunMember(ctx context.Context, cfg MemberConfig) (*MemberResult, error) {
 	loopCtx, stopLoop := context.WithCancel(ctx)
 	defer stopLoop()
 	go mem.heartbeat(loopCtx)
+	go mem.forwardLeave(loopCtx, cfg.Leave)
 	result, err := mem.loop(loopCtx)
 	mem.cancelAll()
 	if err != nil && ctx.Err() != nil {
+		if result := mem.swarmResult(); mem.swarm != nil && result.FilePath != "" {
+			mem.printf("Đã thoát. File đã nhận đủ từ trước.")
+			return result, nil
+		}
 		return nil, ctx.Err()
 	}
 	return result, err
@@ -267,12 +305,67 @@ func (mem *member) answerProbe(ctx context.Context, p probeMsg) {
 	}
 }
 
-// loop đọc tin của origin tới khi nhận group-finished hoặc mất kết nối.
-func (mem *member) loop(ctx context.Context) (*MemberResult, error) {
+// forwardLeave chuyển phím Enter của người dùng vào leaveSignal.
+func (mem *member) forwardLeave(ctx context.Context, enter <-chan struct{}) {
 	for {
-		m, err := mem.ctl.receive(0)
-		if err != nil {
-			return nil, fmt.Errorf("mất kết nối với origin: %w", err)
+		select {
+		case <-ctx.Done():
+			return
+		case _, ok := <-enter:
+			if !ok {
+				return
+			}
+			select {
+			case mem.leaveSignal <- struct{}{}:
+			default: // lần nhấn trước chưa xử lý xong
+			}
+		}
+	}
+}
+
+// loop đọc tin của origin tới khi nhận group-finished hoặc mất kết nối.
+// Ở chế độ swarm, mất origin thì tiếp tục với các member khác (runSolo).
+func (mem *member) loop(ctx context.Context) (*MemberResult, error) {
+	type received struct {
+		m   message.Message
+		err error
+	}
+	messages := make(chan received)
+	go func() {
+		for {
+			m, err := mem.ctl.receive(0)
+			select {
+			case messages <- received{m, err}:
+			case <-ctx.Done():
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	for {
+		var m message.Message
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-mem.leaveSignal:
+			if mem.userLeaves() {
+				mem.printf("Máy này đã nhận đủ và thoát. Người gửi vẫn đang phục vụ các máy khác.")
+				return mem.swarmResult(), nil
+			}
+			if mem.swarm != nil && mem.swarm.isFinished() {
+				mem.printf("Người gửi đang bàn giao để thoát; máy này sẽ xin về ngay sau đó.")
+			}
+			continue
+		case got := <-messages:
+			if got.err != nil && mem.swarm != nil && ctx.Err() == nil {
+				return mem.runSolo(ctx, got.err)
+			}
+			if got.err != nil {
+				return nil, fmt.Errorf("mất kết nối với origin: %w", got.err)
+			}
+			m = got.m
 		}
 		switch m.Type {
 		case message.TypeGroupAssign:
@@ -300,6 +393,17 @@ func (mem *member) loop(ctx context.Context) (*MemberResult, error) {
 			var c cancelMsg
 			if err := decode(m, &c); err == nil {
 				mem.cancelAssignment(c.AssignmentID)
+			}
+		case message.TypeGroupSwarmManifest, message.TypeGroupSwarmPeers, message.TypeGroupSwarmHandover:
+			switch {
+			case mem.swarm == nil:
+				mem.printf("[?] origin gửi %s ngoài chế độ swarm, bỏ qua", m.Type)
+			case m.Type == message.TypeGroupSwarmManifest:
+				mem.onSwarmManifest(ctx, m)
+			case m.Type == message.TypeGroupSwarmHandover:
+				mem.onSwarmHandover(m)
+			default:
+				mem.onSwarmPeers(ctx, m)
 			}
 		case message.TypeGroupFinished:
 			var f finishedMsg

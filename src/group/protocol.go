@@ -9,7 +9,7 @@ import (
 
 // protocolVersion là phiên bản giao thức của kênh điều khiển. Hai bên khác
 // phiên bản thì từ chối nói chuyện, thay vì hiểu sai tin nhắn của nhau.
-const protocolVersion = 1
+const protocolVersion = 2 // 2: thêm chế độ swarm
 
 // Vai trong một lượt truyền.
 const (
@@ -44,6 +44,7 @@ type helloMsg struct {
 	RouteIP    string   `json:"routeIP,omitempty"`    // IP máy này dùng để tới relay
 	LANIPs     []string `json:"lanIPs,omitempty"`     // IPv4 của các card mạng thật (netinfo.go)
 	ProbePort  int      `json:"probePort,omitempty"`  // cổng probe của máy này (probe.go)
+	SwarmPort  int      `json:"swarmPort,omitempty"`  // cổng nhận kết nối chunk (chế độ swarm)
 }
 
 // welcomeMsg: origin → member. SHA-256 đi thẳng từ origin qua kênh mã hóa,
@@ -54,9 +55,11 @@ type welcomeMsg struct {
 	// tên đó đã có máy khác dùng (origin thêm hậu tố -2, -3...).
 	Name     string `json:"name,omitempty"`
 	FileName string `json:"fileName"`
-	Size     int64  `json:"size"`
-	SHA256   string `json:"sha256"`
-	Mode     string `json:"mode"`
+	// Folder: FileName là tên thư mục, và SHA256 là mã manifest (chế độ swarm).
+	Folder bool   `json:"folder,omitempty"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+	Mode   string `json:"mode"`
 	// Throttle: giới hạn tốc độ gửi (kiểu --throttleUpload) mà member dùng khi
 	// gửi tiếp. Mặc định giống origin (--throttle-scope all), để kết quả đo của
 	// các chế độ so sánh được; "" khi --throttle-scope origin.
@@ -149,6 +152,62 @@ type heartbeatMsg struct {
 // finishedMsg: origin → mọi member, khi cả nhóm đã xong.
 type finishedMsg struct {
 	TotalMs int64 `json:"totalMs"`
+}
+
+// ---------------------------------------------------------------------------
+// Chế độ swarm (docsQ/03-ke-hoach.md). Chunk đi thẳng giữa các máy qua
+// src/swarm; kênh điều khiển chỉ chở các tin dưới đây.
+// ---------------------------------------------------------------------------
+
+// swarmManifestMsg: origin → member, ngay sau welcome. Manifest có thể lớn hơn
+// giới hạn 1 MiB của một tin nên được chia thành nhiều phần.
+type swarmManifestMsg struct {
+	Part   int    `json:"part"`   // 0, 1, 2...
+	Parts  int    `json:"parts"`  // tổng số phần
+	SHA256 string `json:"sha256"` // của toàn bộ JSON sau khi ghép
+	Data   []byte `json:"data"`
+}
+
+// swarmPeer: một máy khác mà member được trao đổi chunk cùng.
+type swarmPeer struct {
+	ID    int      `json:"id"` // 0 = origin
+	Name  string   `json:"name"`
+	Addrs []string `json:"addrs,omitempty"` // "IP:cổng" nối thẳng tới được
+	Key   []byte   `json:"key"`             // khóa riêng của cặp máy này. BÍ MẬT
+	Relay bool     `json:"relay,omitempty"` // không nối thẳng được: gặp nhau qua relay
+}
+
+// swarmPeersMsg: origin → member, danh sách máy mới nhất. Tin đầu tiên cũng là
+// lệnh bắt đầu.
+type swarmPeersMsg struct {
+	Peers []swarmPeer `json:"peers"`
+}
+
+// swarmProgressMsg: member → origin, mỗi giây.
+type swarmProgressMsg struct {
+	Have        int   `json:"have"` // số chunk đã có
+	Connected   []int `json:"connected,omitempty"`
+	FromOrigin  int64 `json:"fromOrigin"`  // byte nhận đúng từ origin
+	FromMembers int64 `json:"fromMembers"` // byte nhận đúng từ các member khác
+	Sent        int64 `json:"sent"`        // byte đã gửi cho máy khác
+}
+
+// swarmBadMsg: member → origin, máy Peer vừa gửi chunk sai SHA-256.
+type swarmBadMsg struct {
+	Peer  int `json:"peer"`
+	Chunk int `json:"chunk"`
+}
+
+// swarmDoneMsg: member → origin, đã nhận đủ và mọi file khớp SHA-256.
+type swarmDoneMsg struct {
+	ManifestID string           `json:"manifestID"`
+	DurationMs int64            `json:"durationMs"` // từ lúc được bắt đầu tới lúc xong
+	Progress   swarmProgressMsg `json:"progress"`
+}
+
+// swarmHandoverMsg: origin → member, origin sắp thoát (mục 4.9 của kế hoạch).
+type swarmHandoverMsg struct {
+	Holders []int `json:"holders"` // các máy trực: ở lại tới khi mọi người xong
 }
 
 // encode đóng gói payload thành một message.Message của croc.

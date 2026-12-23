@@ -9,6 +9,8 @@ const (
 	modeSeq = "seq" // origin gửi lần lượt cho từng người
 	modePar = "par" // origin gửi song song cho tất cả
 	modeP2P = "p2p" // ai đã có file đúng thì gửi tiếp (mục 7)
+	// modeSwarm: ai có chunk nào thì gửi chunk đó ngay (swarm_origin.go).
+	modeSwarm = "swarm"
 )
 
 // originID là ID của origin khi nó đóng vai nguồn. Member có ID từ 1 trở đi.

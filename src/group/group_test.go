@@ -3,6 +3,7 @@ package group
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -15,6 +16,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/schollz/croc/v11/src/swarm"
 )
 
 // testGroupOptions mô tả một lần chạy thử cả nhóm trong cùng tiến trình.
@@ -50,6 +53,8 @@ type testGroupRun struct {
 	probeKey string // khóa probe (hex), để test kiểm tra không lộ ra màn hình
 	dropped  string // tên member đã bị cho rớt mạng (dropFirstSender)
 	code     string // mã nhóm, để test kiểm tra không có trong log
+	// swarmKeys: khóa gốc và khóa từng cặp của chế độ swarm (hex và base64).
+	swarmKeys []string
 }
 
 // runTestGroup chạy relay + origin + các member, chờ cả nhóm xong.
@@ -158,8 +163,21 @@ func runTestGroup(t *testing.T, opts testGroupOptions) testGroupRun {
 		}
 	}
 	t.Logf("--- màn hình origin ---\n%s", originBuffer.String())
+	var swarmKeys []string
+	if origin.swarm != nil {
+		keys := [][]byte{origin.swarm.master}
+		for a := range opts.members + 1 {
+			for b := range a {
+				keys = append(keys, swarm.PairKey(origin.swarm.master, a, b))
+			}
+		}
+		for _, key := range keys {
+			swarmKeys = append(swarmKeys, hex.EncodeToString(key), base64.StdEncoding.EncodeToString(key))
+		}
+	}
 	return testGroupRun{
-		origin: got.result, outDirs: outDirs, sha: sha, screen: originBuffer.String(),
+		swarmKeys: swarmKeys,
+		origin:    got.result, outDirs: outDirs, sha: sha, screen: originBuffer.String(),
 		probeKey: hex.EncodeToString(origin.probeKey), dropped: dropped, code: origin.Code(),
 	}
 }
@@ -604,14 +622,24 @@ func groupSecretsChild(t *testing.T) {
 	secrets := append(append([]string{}, codes...), relayPass, run.probeKey)
 	mu.Unlock()
 
+	// Chế độ swarm: khóa gốc và khóa từng cặp máy cũng là bí mật.
+	swarmRun := runTestGroup(t, testGroupOptions{relayPass: relayPass, mode: modeSwarm, members: 3, corruptFirst: true, out: os.Stdout})
+	checkAllReceived(t, swarmRun)
+	secrets = append(append(secrets, swarmRun.probeKey), swarmRun.swarmKeys...)
+
 	// File log không được chứa bí mật nào, kể cả mã nhóm (màn hình thì phải có
 	// mã nhóm để đọc cho các thành viên).
 	logData, err := os.ReadFile(run.origin.LogPath)
 	if err != nil {
 		t.Fatalf("không đọc được log: %v", err)
 	}
+	swarmLog, err := os.ReadFile(swarmRun.origin.LogPath)
+	if err != nil {
+		t.Fatalf("không đọc được log: %v", err)
+	}
+	logData = append(logData, swarmLog...)
 	leakedInLog := 0
-	for _, secret := range append([]string{run.code}, secrets...) {
+	for _, secret := range append([]string{run.code, swarmRun.code}, secrets...) {
 		if bytes.Contains(logData, []byte(secret)) {
 			leakedInLog++
 		}

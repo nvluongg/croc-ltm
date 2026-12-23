@@ -38,6 +38,11 @@ const (
 	logMemberOffline  = "member_offline"
 	logGroupFinished  = "group_finished"
 	logGroupAborted   = "group_aborted" // thêm: origin bị dừng (Ctrl+C) trước khi xong
+
+	// Chế độ swarm.
+	logSwarmMemberDone = "swarm_member_done"
+	logSwarmBadChunk   = "swarm_bad_chunk"
+	logSwarmHandover   = "swarm_handover" // origin thoát sớm, thay cho group_finished
 )
 
 // logTimeFormat: RFC 3339, mili giây, UTC (đuôi "Z").
@@ -200,6 +205,10 @@ type logMember struct {
 	Banned     bool   `json:"banned"`
 	TransferMs int64  `json:"transferMs"` // thời gian của lượt thành công (member đo)
 	WaitMs     int64  `json:"waitMs"`     // trong đó, chờ byte đầu tiên
+	// Chỉ có ở chế độ swarm (byte).
+	FromOrigin  int64 `json:"fromOrigin,omitempty"`
+	FromMembers int64 `json:"fromMembers,omitempty"`
+	Uploaded    int64 `json:"uploaded,omitempty"`
 }
 
 // logGroupFinishedEvent: sự kiện cuối, kèm bảng tổng kết.
@@ -212,7 +221,22 @@ func (o *Origin) logGroupFinishedEvent(r *OriginResult) {
 			ID: m.ID, Name: m.Name, Status: m.Status, Cluster: m.Cluster, ElapsedMs: m.Elapsed.Milliseconds(),
 			From: m.From, Route: m.Route, Attempts: m.Attempts, Sent: m.Sent, SendFailed: m.SendFailed,
 			Banned: m.Banned, TransferMs: m.TransferTime.Milliseconds(), WaitMs: m.WaitTime.Milliseconds(),
+			FromOrigin: m.FromOrigin, FromMembers: m.FromMembers, Uploaded: m.Uploaded,
 		})
+	}
+	if o.swarm != nil {
+		var uploaded int64
+		for _, m := range r.Members {
+			uploaded += m.Uploaded
+		}
+		event := logGroupFinished
+		if r.HandedOver {
+			event = logSwarmHandover
+		}
+		o.logEvent(event, map[string]any{
+			"totalMs": r.Total.Milliseconds(), "originBytes": r.OriginBytes, "memberBytes": uploaded, "members": members,
+		})
+		return
 	}
 	o.logEvent(logGroupFinished, map[string]any{
 		"totalMs": r.Total.Milliseconds(), "originSent": r.OriginSent, "memberSent": r.MemberSent,

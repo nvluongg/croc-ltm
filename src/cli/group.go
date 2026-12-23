@@ -1,6 +1,6 @@
 package cli
 
-// Lệnh `croc group` (nhóm 3, NVL, môn Lập trình mạng): gửi MỘT file cho CẢ
+// Lệnh `croc group` (nhóm 3, NVL, môn Lập trình mạng): gửi MỘT file (chế độ swarm: cả thư mục) cho CẢ
 // NHÓM. File này chỉ đọc cờ dòng lệnh rồi gọi package src/group, nơi có toàn
 // bộ phần xử lý.
 
@@ -22,20 +22,21 @@ import (
 func groupCommand() *cli.Command {
 	return &cli.Command{
 		Name:        "group",
-		Usage:       "gửi một file cho cả nhóm (xem: croc group send -h, croc group join -h)",
+		Usage:       "gửi một file hoặc thư mục cho cả nhóm (xem: croc group send -h, croc group join -h)",
 		Description: "origin chạy `group send`, các thành viên chạy `group join` với mã nhóm trong CROC_SECRET",
 		Subcommands: []*cli.Command{
 			{
 				Name:      "send",
 				Usage:     "người gửi gốc: tạo nhóm và gửi file",
-				ArgsUsage: "[file]",
+				ArgsUsage: "[file hoặc thư mục]",
 				HelpName:  "croc group send",
 				Flags: []cli.Flag{
 					&cli.IntFlag{Name: "expect", Value: 0, Usage: "tự bắt đầu khi đủ N thành viên (0 = chờ nhấn Enter)"},
-					&cli.StringFlag{Name: "mode", Value: "p2p", Usage: "cách gửi: seq (origin gửi lần lượt), par (origin gửi song song), p2p (ai có file thì gửi tiếp)"},
+					&cli.StringFlag{Name: "mode", Value: "p2p", Usage: "cách gửi: seq (origin gửi lần lượt), par (origin gửi song song), p2p (ai có file thì gửi tiếp), swarm (ai có chunk nào thì gửi chunk đó; gửi được cả thư mục)"},
 					&cli.IntFlag{Name: "slots", Value: 1, Usage: "p2p: mỗi máy gửi cùng lúc tối đa N lượt"},
 					&cli.StringFlag{Name: "throttleUpload", Value: "", Usage: "giới hạn tốc độ gửi của MỖI MÁY, ví dụ 500k. Mặc định áp cho cả origin lẫn mọi thành viên khi gửi tiếp (xem --throttle-scope); mỗi máy dùng chung giới hạn cho mọi lượt nó gửi"},
 					&cli.StringFlag{Name: "throttle-scope", Value: "all", Usage: "--throttleUpload áp cho ai: all (origin và mọi thành viên) hoặc origin (chỉ origin, thành viên gửi tiếp không giới hạn)"},
+					&cli.BoolFlag{Name: "leave-when-safe", Usage: "swarm: tự thoát khi đã có 2 thành viên giữ đủ dữ liệu cho những máy chưa xong (không có cờ này thì nhấn Enter)"},
 					&cli.StringFlag{Name: "log-dir", Value: "logs", Usage: "thư mục ghi log JSONL của lần gửi (\"\" = không ghi log). Xem bảng bằng: croc group report"},
 				},
 				Action: groupSend,
@@ -58,6 +59,7 @@ func groupCommand() *cli.Command {
 				Flags: []cli.Flag{
 					&cli.StringFlag{Name: "out", Value: ".", Usage: "thư mục lưu file nhận được"},
 					&cli.StringFlag{Name: "name", Value: "", Usage: "tên hiển thị trong nhóm (mặc định: tên máy)"},
+					&cli.BoolFlag{Name: "leave-when-done", Usage: "swarm: tự xin về ngay khi nhận xong (không có cờ này thì ở lại giúp, nhấn Enter để về)"},
 					// Cờ ẩn, CHỈ ĐỂ DEMO mục 10 của brief: máy này gửi tiếp bản bị sửa 1 byte.
 					&cli.BoolFlag{Name: "corrupt-forward", Hidden: true, Usage: "demo: khi gửi tiếp thì cố ý sửa 1 byte"},
 				},
@@ -69,7 +71,7 @@ func groupCommand() *cli.Command {
 
 func groupSend(c *cli.Context) error {
 	if c.Args().Len() != 1 {
-		return errors.New("cần đúng 1 file. Ví dụ: croc group send --expect 3 --mode par .\\phim.mp4")
+		return errors.New("cần đúng 1 file (hoặc 1 thư mục với --mode swarm). Ví dụ: croc group send --expect 3 --mode par .\\phim.mp4")
 	}
 	setGroupLogLevel(c)
 	defer keepStderr()()
@@ -91,6 +93,7 @@ func groupSend(c *cli.Context) error {
 		LogDir:         c.String("log-dir"),
 		Out:            os.Stdout,
 		Start:          start,
+		LeaveWhenSafe:  c.Bool("leave-when-safe"),
 	})
 	if err != nil {
 		return err
@@ -115,6 +118,8 @@ func groupJoin(c *cli.Context) error {
 	defer keepStderr()()
 	relay := c.String("relay")
 	warnPublicRelay(relay)
+	enter := make(chan struct{}, 1)
+	go readEnterPresses(enter)
 	result, err := group.RunMember(c.Context, group.MemberConfig{
 		RelayAddress:   relay,
 		RelayPassword:  determinePass(c),
@@ -123,6 +128,8 @@ func groupJoin(c *cli.Context) error {
 		Name:           c.String("name"),
 		Out:            os.Stdout,
 		CorruptForward: c.Bool("corrupt-forward"),
+		Leave:          enter,
+		LeaveWhenDone:  c.Bool("leave-when-done"),
 	})
 	if err != nil {
 		return err
@@ -157,7 +164,8 @@ func warnPublicRelay(relay string) {
 	}
 }
 
-// readEnterPresses: mỗi lần người gửi nhấn Enter thì báo cho origin bắt đầu.
+// readEnterPresses: mỗi lần nhấn Enter thì báo cho origin (bắt đầu, hoặc thoát khi
+// an toàn ở chế độ swarm) hay cho thành viên (xin về).
 func readEnterPresses(start chan<- struct{}) {
 	reader := bufio.NewReader(os.Stdin)
 	for {

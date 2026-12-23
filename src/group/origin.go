@@ -58,7 +58,11 @@ type OriginConfig struct {
 	LogDir string
 	Out    io.Writer
 	// Start: mỗi lần nhận được một giá trị (người gửi nhấn Enter) thì bắt đầu ngay.
+	// Ở chế độ swarm, giá trị nhận được SAU khi đã bắt đầu nghĩa là người gửi muốn
+	// thoát khi an toàn (swarm_leave.go).
 	Start <-chan struct{}
+	// LeaveWhenSafe: tự thoát ngay khi có hai member giữ đủ dữ liệu (chỉ swarm).
+	LeaveWhenSafe bool
 }
 
 // OriginResult là kết quả cuối cùng của cả nhóm.
@@ -71,6 +75,8 @@ type OriginResult struct {
 	OriginFailed  int // số lượt origin gửi nhưng hỏng (vì bất kỳ lý do gì)
 	GroupID       string
 	LogPath       string // file log JSONL ("" nếu không ghi log)
+	HandedOver    bool   // origin thoát trước khi mọi máy xong (chỉ chế độ swarm)
+	OriginBytes   int64  // byte origin đã upload THẬT (chỉ chế độ swarm)
 }
 
 // MemberSummary là kết quả của một member.
@@ -92,6 +98,9 @@ type MemberSummary struct {
 	// tới lúc nhận đủ); WaitTime: phần đầu của nó, trước khi có byte đầu tiên.
 	TransferTime time.Duration
 	WaitTime     time.Duration
+	// Chỉ có ở chế độ swarm: byte nhận từ origin, từ các member khác, và byte đã
+	// gửi cho máy khác.
+	FromOrigin, FromMembers, Uploaded int64
 }
 
 // memberState là những gì origin biết về một member.
@@ -123,6 +132,7 @@ type memberState struct {
 	transferTime time.Duration // thời gian của lượt thành công (member đo)
 	waitTime     time.Duration // trong đó, chờ bao lâu mới có byte đầu tiên
 	sent         int           // số lượt đã gửi tiếp thành công
+	swarm        swarmMember   // tiến độ ở chế độ swarm
 	sendFailed   int           // số lượt làm nguồn nhưng hỏng
 }
 
@@ -217,13 +227,15 @@ type Origin struct {
 	originFailed int
 
 	lastProblemAt time.Time
+
+	swarm *originSwarm // chỉ khác nil ở chế độ swarm (swarm_origin.go)
 }
 
 // NewOrigin kiểm tra cấu hình, tính SHA-256 của file và sinh mã nhóm.
 // Chưa kết nối mạng; mạng bắt đầu ở Run.
 func NewOrigin(cfg OriginConfig) (*Origin, error) {
-	if cfg.Mode != modeSeq && cfg.Mode != modePar && cfg.Mode != modeP2P {
-		return nil, fmt.Errorf("chế độ %q không hợp lệ (seq, par, p2p)", cfg.Mode)
+	if cfg.Mode != modeSeq && cfg.Mode != modePar && cfg.Mode != modeP2P && cfg.Mode != modeSwarm {
+		return nil, fmt.Errorf("chế độ %q không hợp lệ (seq, par, p2p, swarm)", cfg.Mode)
 	}
 	if cfg.Expect < 0 {
 		return nil, errors.New("--expect phải >= 0")
@@ -244,15 +256,28 @@ func NewOrigin(cfg OriginConfig) (*Origin, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s không phải là file thường (croc group chỉ gửi một file)", cfg.FilePath)
+	if info.IsDir() && cfg.Mode != modeSwarm {
+		return nil, fmt.Errorf("%s là thư mục: chỉ --mode swarm gửi được thư mục, chế độ %s chỉ gửi một file", cfg.FilePath, cfg.Mode)
+	}
+	if !info.IsDir() && !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s không phải là file thường", cfg.FilePath)
 	}
 	out := cfg.Out
 	if out == nil {
 		out = os.Stdout
 	}
 	fmt.Fprintf(out, "Đang tính SHA-256 của %s ...\n", filepath.Base(cfg.FilePath))
-	sha, size, err := fileSHA256(cfg.FilePath)
+	var sw *originSwarm
+	var sha string
+	var size int64
+	if cfg.Mode == modeSwarm {
+		if sw, err = newOriginSwarm(cfg.FilePath); err == nil {
+			sha, size = sw.displaySHA(), sw.manifest.Size
+			sw.leaving = cfg.LeaveWhenSafe
+		}
+	} else {
+		sha, size, err = fileSHA256(cfg.FilePath)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -281,6 +306,7 @@ func NewOrigin(cfg OriginConfig) (*Origin, error) {
 		members:     map[int]*memberState{},
 		assignments: map[int]*assignment{},
 		lanFailed:   map[[2]int]bool{},
+		swarm:       sw,
 	}, nil
 }
 
@@ -300,6 +326,12 @@ func (o *Origin) Run(ctx context.Context) (*OriginResult, error) {
 	defer o.probe.close()
 	o.openLog()
 	defer o.log.close()
+	if o.swarm != nil {
+		if err := o.openSwarm(); err != nil {
+			return nil, err
+		}
+		defer o.swarm.close()
+	}
 	o.printHeader()
 	o.logGroupCreatedEvent()
 	go o.acceptMembers(ctx)
@@ -317,7 +349,11 @@ func (o *Origin) Run(ctx context.Context) (*OriginResult, error) {
 			if !ok {
 				start = nil // channel đã đóng: không chọn nhánh này nữa
 			}
-			o.requestStart("người gửi nhấn Enter")
+			if o.swarm != nil && o.started && ok {
+				o.requestLeave()
+			} else {
+				o.requestStart("người gửi nhấn Enter")
+			}
 		case ev := <-o.events:
 			o.handle(ev)
 		case <-ticker.C:
@@ -327,7 +363,7 @@ func (o *Origin) Run(ctx context.Context) (*OriginResult, error) {
 		if o.started {
 			o.schedule()
 		}
-		if o.allFinished() {
+		if o.allFinished() || (o.swarm != nil && o.swarm.left) {
 			return o.finish(), nil
 		}
 	}
@@ -357,6 +393,8 @@ func (o *Origin) handle(ev any) {
 		o.onOriginSendEnded(e)
 	case evRoomProblem:
 		o.onRoomProblem(e)
+	case evSwarmWarning:
+		o.printf("[!] %v", e.err)
 	}
 }
 
@@ -458,11 +496,15 @@ func (o *Origin) onMemberJoined(e evMemberJoined) {
 	o.order = append(o.order, m.id)
 	err := m.ctl.send(message.TypeGroupWelcome, welcomeMsg{
 		MemberID: m.id, Name: name, FileName: o.fileName, Size: o.size, SHA256: o.sha,
-		Mode: o.cfg.Mode, Throttle: o.memberThrottle(), ProbeKey: hex.EncodeToString(o.probeKey),
+		Folder: o.swarm != nil && !o.swarm.singleFile(),
+		Mode:   o.cfg.Mode, Throttle: o.memberThrottle(), ProbeKey: hex.EncodeToString(o.probeKey),
 	})
 	if err != nil {
 		o.onMemberGone(evMemberGone{memberID: m.id, err: err})
 		return
+	}
+	if o.swarm != nil {
+		o.swarmMemberJoined(m)
 	}
 	go o.readMember(m.id, m.ctl)
 	o.printf("[+] Thành viên #%d %s (%s) đã vào nhóm. Hiện có %d thành viên.", m.id, m.name, e.hello.RouteIP, len(o.members))
@@ -565,6 +607,11 @@ func (o *Origin) onMemberMessage(e evMemberMessage) {
 			return
 		}
 		o.onFailedReport(m, failed)
+	case message.TypeGroupSwarmProgress, message.TypeGroupSwarmBad, message.TypeGroupSwarmDone,
+		message.TypeGroupSwarmFailed, message.TypeGroupSwarmHandoverOK:
+		if o.swarm != nil {
+			o.onSwarmMessage(m, e.msg)
+		}
 	default:
 		o.printf("[?] #%d gửi tin %s, bỏ qua", m.id, e.msg.Type)
 	}
@@ -582,6 +629,9 @@ func (o *Origin) onMemberGone(e evMemberGone) {
 	}
 	o.printf("[-] #%d %s mất kết nối: %v", m.id, m.name, e.err)
 	o.logEvent(logMemberOffline, map[string]any{"member": m.id, "name": m.name, "status": m.status, "error": e.err.Error()})
+	if o.swarm != nil {
+		o.swarm.dirty = true
+	}
 	// Mọi lượt mà member này đang nhận HOẶC đang gửi tiếp đều hỏng theo.
 	for _, a := range o.assignments {
 		if !a.finished && (a.target == m.id || a.source == m.id) {
@@ -663,21 +713,25 @@ func (o *Origin) allFinished() bool {
 
 func (o *Origin) finish() *OriginResult {
 	total := time.Since(o.startTime)
+	handedOver := !o.allFinished() // origin thoát sớm: những máy còn lại tự làm tiếp
 	for _, m := range o.members {
-		if m.online {
+		if m.online && !handedOver {
 			_ = m.ctl.send(message.TypeGroupFinished, finishedMsg{TotalMs: total.Milliseconds()})
 		}
 	}
+	clusterOf := o.clusterLabels() // trước closeAll: sau đó mọi máy đều bị coi là offline
 	o.closeAll()
 
 	result := &OriginResult{
 		Total: total, MaxConcurrent: o.maxActive, OriginSent: o.originSent, MemberSent: o.memberSent,
-		OriginFailed: o.originFailed, GroupID: o.groupID,
+		OriginFailed: o.originFailed, GroupID: o.groupID, HandedOver: handedOver,
 	}
 	if o.log != nil {
 		result.LogPath = o.log.path
 	}
-	clusterOf := o.clusterLabels()
+	if o.swarm != nil {
+		result.OriginBytes = o.swarm.uploaded()
+	}
 	for _, id := range o.order {
 		m := o.members[id]
 		from := ""
@@ -688,6 +742,7 @@ func (o *Origin) finish() *OriginResult {
 			ID: m.id, Name: m.name, Status: m.status, Elapsed: m.elapsed, From: from, Route: m.route,
 			Attempts: m.attempts, Sent: m.sent, SendFailed: m.sendFailed, Banned: m.banned,
 			Cluster: clusterOf[m.id], TransferTime: m.transferTime, WaitTime: m.waitTime,
+			FromOrigin: m.swarm.progress.FromOrigin, FromMembers: m.swarm.progress.FromMembers, Uploaded: m.swarm.progress.Sent,
 		})
 	}
 	o.logGroupFinishedEvent(result)

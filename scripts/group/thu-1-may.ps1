@@ -22,13 +22,16 @@
 .EXAMPLE
   .\scripts\group\thu-1-may.ps1 -Mode par -Throttle 2M
 .EXAMPLE
+  .\scripts\group\thu-1-may.ps1 -Members 4 -SizeMB 20 -Throttle 4M -Mode swarm
+  (them -Corrupt: may-1 gui chunk sai, cac may khac phat hien va ngat no)
+.EXAMPLE
   .\scripts\group\thu-1-may.ps1 -Members 2 -Throttle 2M -ThrottleScope origin
   (chi origin bi gioi han; member gui tiep khong gioi han)
 #>
 param(
     [string]$Exe = ".\croc-nvl.exe",
     [int]$Members = 3,
-    [ValidateSet("p2p", "par", "seq")][string]$Mode = "p2p",
+    [ValidateSet("p2p", "par", "seq", "swarm")][string]$Mode = "p2p",
     [int]$Slots = 1,
     [int]$SizeMB = 20,
     [string]$Throttle = "",

@@ -36,6 +36,10 @@ func (o *Origin) topology() topology {
 
 // schedule tìm các lượt có thể bắt đầu ngay (schedule.go) rồi bắt đầu chúng.
 func (o *Origin) schedule() {
+	if o.swarm != nil {
+		o.swarmTick(time.Now())
+		return
+	}
 	topo := o.topology()
 	in := planInput{
 		mode: o.cfg.Mode, slots: o.cfg.Slots,

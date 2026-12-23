@@ -39,8 +39,20 @@ func (o *Origin) printHeader() {
 		mode = fmt.Sprintf("p2p (mỗi nguồn gửi tối đa %d lượt cùng lúc)", o.cfg.Slots)
 	}
 	fmt.Fprintf(o.out, "\ncroc group: người gửi gốc (origin)\n")
-	fmt.Fprintf(o.out, "  File:    %s (%.1f MiB)\n", o.fileName, float64(o.size)/(1<<20))
-	fmt.Fprintf(o.out, "  SHA-256: %s\n", o.sha)
+	if o.swarm != nil && !o.swarm.singleFile() {
+		fmt.Fprintf(o.out, "  Thư mục: %s (%d file, %.1f MiB)\n", o.fileName, len(o.swarm.manifest.Files), float64(o.size)/(1<<20))
+		fmt.Fprintf(o.out, "  Mã nội dung: %s\n", o.sha)
+	} else {
+		fmt.Fprintf(o.out, "  File:    %s (%.1f MiB)\n", o.fileName, float64(o.size)/(1<<20))
+		fmt.Fprintf(o.out, "  SHA-256: %s\n", o.sha)
+	}
+	if o.swarm != nil {
+		mode = fmt.Sprintf("swarm (%d chunk, mỗi chunk %d KiB; ai có chunk nào thì gửi chunk đó)",
+			o.swarm.manifest.ChunkCount(), o.swarm.manifest.ChunkSize>>10)
+		if o.swarm.skipped > 0 {
+			fmt.Fprintf(o.out, "  Bỏ qua %d mục không phải file thường (symlink...).\n", o.swarm.skipped)
+		}
+	}
 	fmt.Fprintf(o.out, "  Chế độ:  %s\n", mode)
 	o.printThrottle()
 	fmt.Fprintf(o.out, "  Relay:   %s\n", o.cfg.RelayAddress)
@@ -87,7 +99,7 @@ func (o *Origin) printThrottle() {
 	switch {
 	case limit == "":
 		return
-	case o.cfg.Mode != modeP2P:
+	case o.cfg.Mode != modeP2P && o.cfg.Mode != modeSwarm:
 		fmt.Fprintf(o.out, "  Giới hạn gửi: %s/s cho origin, dùng chung cho mọi lượt origin gửi (chế độ %s: chỉ origin gửi).\n",
 			limit, o.cfg.Mode)
 	case o.memberThrottle() != "":
@@ -100,6 +112,10 @@ func (o *Origin) printThrottle() {
 
 func (o *Origin) printSummary(r *OriginResult) {
 	fmt.Fprintf(o.out, "\n=== Hoàn tất sau %.1f s (chế độ %s) ===\n", r.Total.Seconds(), o.cfg.Mode)
+	if o.swarm != nil {
+		o.printSwarmSummary(r)
+		return
+	}
 	members := append([]MemberSummary(nil), r.Members...)
 	sort.Slice(members, func(i, j int) bool { return members[i].ID < members[j].ID })
 	w := tabwriter.NewWriter(o.out, 0, 0, 2, ' ', 0)
@@ -137,4 +153,45 @@ func (o *Origin) printSummary(r *OriginResult) {
 		fmt.Fprintf(o.out, "Nguồn bị cấm vì gửi file sai: %s (lượt gửi sai được tính vào cột \"Gửi tiếp hỏng\").\n", strings.Join(banned, ", "))
 	}
 	fmt.Fprintf(o.out, "Cụm: A là cụm của origin. Đường \"lan\" = bên nhận nối thẳng tới bên gửi; \"relay\" = đi qua relay chung.\n")
+}
+
+// printSwarmProgress in một dòng tiến độ của các máy chưa xong.
+func (o *Origin) printSwarmProgress() {
+	total := o.swarm.manifest.ChunkCount()
+	var parts []string
+	for _, id := range o.order {
+		if m := o.members[id]; m.online && m.status == statusReceiving && total > 0 {
+			parts = append(parts, fmt.Sprintf("#%d %s %d%%", m.id, m.name, 100*m.swarm.progress.Have/total))
+		}
+	}
+	if len(parts) > 0 {
+		o.printf("[…] Origin đã upload %s (%.2f lần cỡ dữ liệu). Còn: %s", mibText(o.swarm.uploaded()), o.swarmUploadRatio(o.swarm.uploaded()), strings.Join(parts, ", "))
+	}
+}
+
+func (o *Origin) swarmUploadRatio(bytes int64) float64 {
+	return float64(bytes) / float64(max(o.size, 1))
+}
+
+func (o *Origin) printSwarmSummary(r *OriginResult) {
+	w := tabwriter.NewWriter(o.out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "#\tThành viên\tCụm\tKết quả\tXong lúc (s)\tTừ origin\tTừ thành viên khác\tĐã gửi đi\tBị báo gửi sai")
+	var members int64
+	for _, m := range r.Members {
+		elapsed := "-"
+		if m.Status == statusDone {
+			elapsed = fmt.Sprintf("%.1f", m.Elapsed.Seconds())
+		}
+		status := m.Status
+		if m.Banned {
+			status += " (bị cấm)"
+		}
+		members += m.Uploaded
+		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\n", m.ID, m.Name, orDash(m.Cluster), status, elapsed,
+			mibText(m.FromOrigin), mibText(m.FromMembers), mibText(m.Uploaded), m.SendFailed)
+	}
+	w.Flush()
+	fmt.Fprintf(o.out, "Origin upload %s (%.2f lần cỡ dữ liệu). Các thành viên upload %s.\n",
+		mibText(r.OriginBytes), o.swarmUploadRatio(r.OriginBytes), mibText(members))
+	fmt.Fprintf(o.out, "Cụm: A là cụm của origin. Máy ở cụm khác nhận chunk qua relay chung.\n")
 }

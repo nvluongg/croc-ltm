@@ -4,13 +4,14 @@
 
 .DESCRIPTION
   Phai chay trong PowerShell mo bang "Run as administrator".
-  Tao 4 rule trong nhom "croc-nvl (nhom 3)":
+  Tao 5 rule trong nhom "croc-nvl (nhom 3)":
     1. Cho chuong trinh croc-nvl.exe nhan ket noi TCP vao (moi cong).
     2. Cho chuong trinh croc-nvl.exe nhan UDP vao (multicast tim nhau trong LAN).
     3. Mo cong TCP 9009-9039: relay (`croc relay` chiem 9009-9013) va local
        relay cua ben gui (9009 tro len; tren may dang chay relay thi 9014+, F4).
     4. Mo cong TCP 9040-9049: cong probe cua croc group (GD3).
-  Rule 3 va 4 mo theo CONG, nen van dung khi rule 1 khong khop duong dan
+    5. Mo cong TCP 9050-9059: trao doi chunk giua cac may (--mode swarm).
+  Rule 3, 4 va 5 mo theo CONG, nen van dung khi rule 1 khong khop duong dan
   (vi du chep croc-nvl.exe sang thu muc khac ma chua chay lai script nay).
 
   Script cung GO cac rule CHAN (Block) ma Windows tu tao cho dung file
@@ -59,6 +60,8 @@ New-NetFirewallRule -DisplayName "croc-nvl: relay va local relay TCP 9009-9039" 
     -Direction Inbound -Protocol TCP -LocalPort 9009-9039 -Action Allow -Profile Any | Out-Null
 New-NetFirewallRule -DisplayName "croc-nvl: probe TCP 9040-9049" -Group $ruleGroup `
     -Direction Inbound -Protocol TCP -LocalPort 9040-9049 -Action Allow -Profile Any | Out-Null
+New-NetFirewallRule -DisplayName "croc-nvl: swarm TCP 9050-9059" -Group $ruleGroup `
+    -Direction Inbound -Protocol TCP -LocalPort 9050-9059 -Action Allow -Profile Any | Out-Null
 
 Write-Host "Da tao rule cho $exe :" -ForegroundColor Green
 Get-NetFirewallRule -Group $ruleGroup | Format-Table DisplayName, Enabled, Profile, Action -AutoSize
