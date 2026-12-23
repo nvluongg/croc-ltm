@@ -17,8 +17,9 @@ param([int]$Count = 1)
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $goVersion = ((Get-Content (Join-Path $repoRoot "go.mod")) -match '^go ')[0].Split(" ")[1]
+# Tren Windows, git doi race-bo-qua.txt sang CRLF, ma -race khong doc duoc, nen bo CR truoc.
+$run = "tr -d '\r' < scripts/group/race-bo-qua.txt > /tmp/bo-qua.txt && GORACE=suppressions=/tmp/bo-qua.txt go test -race -count=$Count -timeout 20m ./src/swarm ./src/group"
 docker run --rm -v "${repoRoot}:/src:ro" -v croc-ltm-gomod:/go/pkg/mod -v croc-ltm-gocache:/root/.cache/go-build `
-    -w /src -e GOFLAGS=-buildvcs=false -e GORACE=suppressions=/src/scripts/group/race-bo-qua.txt `
-    "golang:$goVersion" go test -race "-count=$Count" -timeout 20m ./src/swarm ./src/group
+    -w /src -e GOFLAGS=-buildvcs=false "golang:$goVersion" sh -c $run
 if ($LASTEXITCODE -eq 0) { Write-Host "OK: khong co tranh chap du lieu." } else { Write-Host "HONG: xem dong 'WARNING: DATA RACE' hoac '--- FAIL' o tren." }
 exit $LASTEXITCODE
