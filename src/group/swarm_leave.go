@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -146,14 +147,14 @@ func (o *Origin) checkHandover(now time.Time) {
 }
 
 func (o *Origin) memberNames(ids []int) string {
-	text := ""
+	var text strings.Builder
 	for i, id := range ids {
 		if i > 0 {
-			text += ", "
+			text.WriteString(", ")
 		}
-		text += fmt.Sprintf("#%d %s", id, o.members[id].name)
+		text.WriteString(fmt.Sprintf("#%d %s", id, o.members[id].name))
 	}
-	return text
+	return text.String()
 }
 
 // ---------------------------------------------------------------------------
@@ -320,7 +321,7 @@ func (mem *member) runSolo(ctx context.Context, lost error) (*MemberResult, erro
 			mem.printf("Không máy nào cần gì nữa. Kết thúc.")
 			return mem.swarmResult(), nil
 		case !leaving:
-			if !saidWaiting {
+			if !saidWaiting && len(needy) > 0 {
 				saidWaiting = true
 				mem.printf("Đang giúp %d máy chưa xong. Nhấn Enter để xin về, Ctrl+C để thoát ngay.", len(needy))
 			}

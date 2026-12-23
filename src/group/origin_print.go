@@ -111,7 +111,17 @@ func (o *Origin) printThrottle() {
 }
 
 func (o *Origin) printSummary(r *OriginResult) {
-	fmt.Fprintf(o.out, "\n=== Hoàn tất sau %.1f s (chế độ %s) ===\n", r.Total.Seconds(), o.cfg.Mode)
+	if r.HandedOver {
+		var left []string
+		for _, m := range r.Members {
+			if m.Status == statusReceiving {
+				left = append(left, fmt.Sprintf("#%d %s", m.ID, m.Name))
+			}
+		}
+		fmt.Fprintf(o.out, "\n=== Người gửi thoát an toàn sau %.1f s. Đang nhận tiếp từ các thành viên khác: %s ===\n", r.Total.Seconds(), strings.Join(left, ", "))
+	} else {
+		fmt.Fprintf(o.out, "\n=== Hoàn tất sau %.1f s (chế độ %s) ===\n", r.Total.Seconds(), o.cfg.Mode)
+	}
 	if o.swarm != nil {
 		o.printSwarmSummary(r)
 		return

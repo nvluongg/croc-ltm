@@ -515,12 +515,16 @@ func averagesTable(runs []*runReport) reportTable {
 	for _, key := range order {
 		s := groups[key]
 		n := float64(s.count)
+		clusterText := fmt.Sprintf("%.1f / %.1f", float64(s.sameDone)/n, float64(s.crossDone)/n)
+		if key.mode == modeSwarm {
+			clusterText = "-"
+		}
 		t.rows = append(t.rows, []string{
 			s.example.modeText(), fmt.Sprint(key.members), mibText(key.bytes), s.example.throttleText(), fmt.Sprint(s.count),
 			fmt.Sprintf("%.1f", float64(s.total)/n/1000),
 			fmt.Sprintf("%s - %s", seconds(s.min), seconds(s.max)),
 			fmt.Sprintf("%.1f MiB", float64(s.originBytes)/n/(1<<20)),
-			fmt.Sprintf("%.1f / %.1f", float64(s.sameDone)/n, float64(s.crossDone)/n),
+			clusterText,
 			fmt.Sprintf("%.1f", float64(s.failed)/n),
 		})
 	}

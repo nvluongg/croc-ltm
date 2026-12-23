@@ -220,6 +220,32 @@ func TestSwarmThreeMembers(t *testing.T) {
 		t.Errorf("origin upload %.2f lần cỡ file", ratio)
 	}
 	checkEventLogHas(t, result.LogPath, logSwarmMemberDone, 3)
+
+	// Bảng của `croc group report` có số byte gửi thật, chung bảng với chế độ khác.
+	logs := t.TempDir()
+	for i, name := range []string{"1.jsonl", "2.jsonl"} {
+		data, err := os.ReadFile(result.LogPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(logs, name), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		writeFakeRun(t, logs, fmt.Sprintf("20261208-01000%d-aaaa", i), modeP2P, 22000, 1, true)
+	}
+	var report bytes.Buffer
+	if err := Report(&report, []string{logs}, ReportOptions{Detail: true}); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("\n%s", &report)
+	text := report.String()
+	averages := text[strings.Index(text, "Trung bình"):]
+	if !strings.Contains(averages, mibText(result.OriginBytes)) || !strings.Contains(averages, "swarm") {
+		t.Error("bảng trung bình sai")
+	}
+	if !strings.Contains(text, "Từ thành viên khác") {
+		t.Error("bảng từng thành viên thiếu cột của swarm")
+	}
 }
 
 func checkEventLogHas(t *testing.T, path, event string, want int) {
