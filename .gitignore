@@ -52,3 +52,11 @@ tmp/
 /src/webassets/dist/*
 !/src/webassets/dist/.gitkeep
 croc2
+
+# croc group: log JSONL của origin (croc group send --log-dir)
+/logs/
+
+# croc group: bản Linux và gói gửi cho nhóm (docs/BUILD_GUI_NHOM.md)
+/croc-nvl-linux
+/goi-nhom/
+/croc-nvl-nhom.zip
