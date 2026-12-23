@@ -12,9 +12,9 @@
 | Cập nhật lần cuối | 2026-12-23 |
 | Nhánh làm việc | `feat/swarm` (mới có trên máy, chưa push) |
 | Commit nền | `88fe70a4` (croc 11.7.5 + `nvl-group`) |
-| Đã xong | Phase 0 |
+| Đã xong | Phase 0, Phase 1 |
 | Lỗi có sẵn chưa sửa | L1, L2 ([xem](#lỗi-có-sẵn-cần-sửa)) |
-| **Tiếp theo** | **Phase 1, việc 1.1** ([đi tới](#phase-1-manifest-bitfield-và-lưu-chunk)) |
+| **Tiếp theo** | **Phase 2, việc 2.1** ([đi tới](#phase-2-chọn-chunk-và-super-seeding)). Phase 3 và lỗi L1, L2 cũng làm được ngay, song song |
 | Đang chờ quyết định | Các mục ở [phần 8](#8-việc-cần-bạn-và-nhóm-chốt) |
 
 ### Bảng tiến độ
@@ -24,7 +24,7 @@ Ký hiệu: ✅ xong · 🔄 đang làm · ⬜ chưa làm · ⏸️ tạm hoãn
 | Phase | Nội dung | Phụ thuộc | Trạng thái | Commit |
 |---|---|---|---|---|
 | 0 | Chuẩn bị: nhánh, gộp code, đo nền, tài liệu | – | ✅ | `88fe70a4` |
-| 1 | Manifest, bitfield, lưu chunk | 0 | ⬜ | |
+| 1 | Manifest, bitfield, lưu chunk | 0 | ✅ | `07945ae9`, `005bc1da`, `16cd5cb9` |
 | 2 | Chọn chunk và super-seeding | 1 | ⬜ | |
 | 3 | Kết nối mã hoá giữa các máy | 1 | ⬜ | |
 | L | Sửa lỗi có sẵn L1, L2 | 0 | ⬜ | |
@@ -56,6 +56,7 @@ Mỗi phiên thêm **một dòng ở trên cùng**.
 
 | Ngày | Ai | Đã làm | Dừng ở đâu, lưu ý |
 |---|---|---|---|
+| 2026-12-23 | Claude | **Xong Phase 1**: `src/swarm` (manifest, bitfield, lưu chunk, thư mục, tải tiếp), 26 test, chạy với `-race` trên Linux | Chưa chạy test trên Windows: `go test ./src/swarm`. Khác thiết kế ban đầu ở 4 điểm, xem đầu Phase 1 |
 | 2026-12-23 | Claude | Chốt quy tắc **2 máy trực** (4.9), đưa tải tiếp (4.11) từ Phase 7 lên Phase 5; thử trên mô hình (`rotate`) | Chưa viết code |
 | 2026-12-23 | Claude | Thêm vào thiết kế: origin thoát sớm (4.9), gửi thư mục (4.10); thử thoát sớm trên mô hình | Chưa viết code. Manifest ở Phase 1 giờ chứa **danh sách file** |
 | 2026-12-23 | Claude | Tạo `feat/swarm` từ 11.7.5, gộp `nvl-group`, sửa lỗi sinh mã nhóm; đo croc gốc và `croc group`; mô hình swarm; viết `docsQ` | Chưa viết code swarm. Chưa thử bản gộp trên Windows |
@@ -72,7 +73,7 @@ git status --short              # có gì chưa commit không?
 git log --oneline -5            # khớp với bảng tiến độ không?
 go build ./... ; go test ./src/group ./src/swarm ./src/codephrase
 ```
-(`./src/swarm` có từ Phase 1.) Sau đó đọc mục 1, mở phase đang ghi ở dòng **Tiếp theo**, làm việc đầu tiên chưa đánh dấu.
+Sau đó đọc mục 1, mở phase đang ghi ở dòng **Tiếp theo**, làm việc đầu tiên chưa đánh dấu.
 
 **Câu lệnh mẫu để giao cho AI ở phiên mới:**
 > Đọc `docsQ/03-ke-hoach.md` mục 1 và 2, rồi làm tiếp việc ghi ở dòng "Tiếp theo". Xong thì chạy test, cập nhật mục 1 và dừng lại cho tôi xem.
@@ -295,55 +296,31 @@ Lưới an toàn cuối cùng: dù mọi người đã về, phần đã tải k
 
 ---
 
-### Phase 1: manifest, bitfield và lưu chunk
+### Phase 1: manifest, bitfield và lưu chunk ✅
 
-**Mục tiêu:** phần lõi không đụng tới mạng, dễ test nhất.
-**File mới:** `src/swarm/doc.go`, `manifest.go`, `bitfield.go`, `store.go` và file test tương ứng.
+**Kết quả:** package `src/swarm`, chưa dùng mạng.
 
-- [ ] **1.1 `manifest.go`**
-  ```go
-  type FileEntry struct {
-      Path    string    `json:"path"` // dùng "/", tính từ thư mục nhận
-      Size    int64     `json:"size"`
-      Mode    uint32    `json:"mode"`
-      ModTime time.Time `json:"modTime"`
-      SHA256  []byte    `json:"sha256"`
-  }
-  type Manifest struct {
-      Files     []FileEntry `json:"files"` // một file = một phần tử (mục 4.10)
-      EmptyDirs []string    `json:"emptyDirs,omitempty"`
-      Size      int64       `json:"size"` // tổng
-      ChunkSize int64       `json:"chunkSize"`
-      Hashes    [][]byte    `json:"hashes"` // mỗi phần tử 32 byte
-  }
-  func ChunkSizeFor(size int64) int64
-  func BuildManifest(ctx context.Context, src []SourceFile, emptyDirs []string) (*Manifest, error) // đọc MỘT lần, băm cả chunk lẫn từng file
-  func (m *Manifest) Validate() error                 // dữ liệu từ mạng: kiểm tra trước khi cấp bộ nhớ
-  func (m *Manifest) ChunkRange(i int) (offset, length int64) // chunk cuối có thể ngắn hơn
-  func (m *Manifest) Check(i int, data []byte) bool
-  func (m *Manifest) Spans(i int) []Span // chunk i nằm ở những file nào: {File, Offset, Length}
-  ```
-- [ ] **1.2 `bitfield.go`:** `Set`, `Has`, `Count`, `Full`, `Bytes`, `ParseBitfield(data, n)` (từ chối sai độ dài và bit thừa).
-- [ ] **1.3 `store.go`:** file tạm và trạng thái chunk.
-  ```go
-  func CreateStore(tempDir string, m *Manifest) (*Store, error) // người nhận
-  func OpenComplete(src []SourceFile, m *Manifest) (*Store, error) // origin
-  func (s *Store) WriteChunk(i int, data []byte) error // sai hash → ErrBadChunk, không ghi
-  func (s *Store) ReadAt(i int, offset int64, buf []byte) (int, error) // chưa có chunk → ErrMissing
-  func (s *Store) Have() Bitfield // bản sao
-  func (s *Store) Finish(destDir string) error // băm lại từng file rồi chuyển vào thư mục nhận
-  ```
-- [ ] **1.4 Nhiều file:** `Spans`, ghi và đọc chunk nằm vắt qua nhiều file, thư mục rỗng, kiểm tra đường dẫn bằng `src/receivefs`.
+| Việc | File | Các hàm phase sau sẽ dùng |
+|---|---|---|
+| [x] 1.1, 1.4 Manifest, nhiều file | `src/swarm/manifest.go` | `BuildManifest(ctx, src, emptyDirs)`, `Validate()`, `ChunkCount()`, `ChunkRange(i)`, `ID()` |
+| [x] 1.2 Bitfield | `src/swarm/bitfield.go` | `NewBitfield(n)`, `ParseBitfield(data, n)`, `Has`, `Set`, `Count`, `Full`, `Bytes`, `Clone` |
+| [x] 1.3, 1.4 Lưu chunk | `src/swarm/store.go` | Người gửi: `OpenComplete(src, m)`. Người nhận: `CreateStore(root, dir, m)`. Cả hai: `WriteChunk(i, data)`, `ReadChunk(i, buffer)`, `Have()`, `Has(i)`, `Close()` |
+| [x] 1.3 Hoàn tất | `src/swarm/finish.go` | `Finish(ctx, overwrite)` |
+| [x] 1.5 Tải tiếp | `src/swarm/resume.go` | `ResumeStore(ctx, root, dir, m)`; trả về `ErrNoResume` thì gọi `CreateStore` |
 
-- [ ] **1.5 Mở lại phần tải dở:** `func (m *Manifest) ID() string`; `func ResumeStore(tempDir string, m *Manifest) (*Store, error)` đọc bitfield đã lưu rồi **băm lại** từng chunk được đánh dấu, chunk sai thì bỏ dấu (mục 4.11).
+**Khác thiết kế ban đầu:**
+1. `ReadChunk` thay cho `ReadAt`: đọc cả chunk và **kiểm tra SHA-256 trước khi gửi**. Nếu người dùng sửa file trong lúc chia sẻ thì máy đó tự báo `ErrDiskChanged`, thay vì gửi chunk sai rồi bị cấm oan.
+2. `Finish` có tham số `overwrite`. Khi là `false` mà thư mục nhận đã có file cùng tên thì trả về `ErrExists` và không đụng tới file nào.
+3. Người nhận truyền vào `*receivefs.Root` thay cho đường dẫn, để mọi thao tác bị nhốt trong thư mục nhận.
+4. File nhận được luôn có quyền đọc và ghi cho chủ file, kể cả khi file gốc chỉ đọc.
 
-**Test bắt buộc:** file rỗng, 1 byte, đúng bội số, dư 1 byte; 50 file nhỏ nằm chung một chunk; đường dẫn `../x`, `C:\x`, `CON`, hai tên chỉ khác hoa thường đều bị từ chối; `Validate` với số hash sai, `ChunkSize` = 0, số âm; ghi chunk sai hash; ghi song song với `-race`; `ReadAt` vẫn chạy được trong và sau `Finish`.
+**Phase sau cần nhớ:**
+- `Manifest` không được sửa sau khi tạo. Manifest từ mạng phải `Validate()` trước.
+- `Root` phải mở cho tới khi `Store` đóng.
+- Lỗi `ErrBadChunk` là lỗi của **máy gửi**; `ErrDiskChanged` là lỗi của **chính máy này**. Chỉ lỗi đầu mới được dùng để cấm.
+- Nếu máy tắt đúng lúc `Finish` đang chuyển file thì các file đã chuyển sẽ phải tải lại ở lần sau. Chấp nhận được vì khoảng thời gian này rất ngắn.
 
-**Dễ sai:**
-- Trên Windows **không đổi tên được file đang mở**. `Finish` phải khoá, đóng file, đổi tên, mở lại, rồi mới mở khoá.
-- Cờ `Set` chỉ bật **sau khi** ghi xong, nếu không máy khác đọc được dữ liệu rỗng.
-
-**Xong khi:** `go test ./src/swarm` qua. **Commit:** `feat(swarm): add manifest, bitfield and chunk store`
+**Tốc độ** (máy ảo 2 nhân, file 1 GiB): tạo manifest 1,4 s; đọc, kiểm tra và ghi mọi chunk 2,6 s; `Finish` 0,8 s. Manifest 8192 chunk chiếm 376 KiB khi thành JSON.
 
 ---
 
@@ -535,8 +512,8 @@ Trước khi mở Pull Request, `AGENTS.md` của repo yêu cầu chạy `go fix
 
 | # | Câu hỏi | Đề xuất | Cần trước |
 |---|---|---|---|
-| 1 | Brief của nhóm đang để "chia mảnh kiểu BitTorrent" **ngoài phạm vi** (mục 2, D6). Nhóm có đồng ý mở lại không? | Đồng ý, thêm thành chế độ mới, không bỏ `p2p` | Phase 1 |
-| 2 | Hạn nộp hoặc demo tiếp theo là ngày nào? | Quyết định dừng ở phase nào | Phase 1 |
+| 1 | Brief của nhóm đang để "chia mảnh kiểu BitTorrent" **ngoài phạm vi** (mục 2, D6). Nhóm có đồng ý mở lại không? | Đồng ý, thêm thành chế độ mới, không bỏ `p2p`. Phase 1–3 nằm riêng trong `src/swarm` nên chưa đụng tới phần của nhóm | Phase 4 |
+| 2 | Hạn nộp hoặc demo tiếp theo là ngày nào? | Quyết định dừng ở phase nào | Phase 4 |
 | 3 | Ai làm Phase 2, ai làm Phase 3, ai sửa L1 và L2? | Bạn làm Phase 1–3; thành viên kia sửa L1, L2 | Phase 2 |
 | 4 | Có mấy laptop để đo, dùng wifi hay dây? | Ít nhất 4 máy; có switch dây càng tốt | Phase 6 |
 | 5 | ~~Cần mấy người nhận đủ thì origin được thoát?~~ | **Đã chốt: 2** (2026-12-23) | – |
