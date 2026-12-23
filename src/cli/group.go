@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/schollz/croc/v11/internal/cli"
 	"github.com/schollz/croc/v11/src/group"
@@ -66,6 +67,20 @@ func groupCommand() *cli.Command {
 				},
 				Action: groupJoin,
 			},
+			{
+				// Công cụ đo, không dùng để gửi file (docsQ/03-ke-hoach.md, việc 10.5).
+				Name:      "multicast",
+				Hidden:    true,
+				Usage:     "đo thử UDP multicast trong mạng LAN: chạy `listen` trên các máy nghe trước, rồi `send` trên một máy",
+				ArgsUsage: "listen | send",
+				HelpName:  "croc group multicast",
+				Flags: []cli.Flag{
+					&cli.StringFlag{Name: "rates", Value: "1M,4M,10M,20M", Usage: "send: các tốc độ phát, mỗi giây"},
+					&cli.IntFlag{Name: "seconds", Value: 5, Usage: "send: phát mỗi tốc độ bao nhiêu giây"},
+					&cli.StringFlag{Name: "ip", Usage: "địa chỉ IP của card mạng cần dùng (mặc định: card thật đầu tiên)"},
+				},
+				Action: groupMulticast,
+			},
 		},
 	}
 }
@@ -101,6 +116,25 @@ func groupSend(c *cli.Context) error {
 	}
 	_, err = origin.Run(c.Context)
 	return err
+}
+
+func groupMulticast(c *cli.Context) error {
+	rates, err := group.ParseRates(c.String("rates"))
+	if err != nil {
+		return err
+	}
+	cfg := group.MulticastConfig{
+		Group: "239.255.77.77:9060", LocalIP: c.String("ip"),
+		Rates: rates, Each: time.Duration(c.Int("seconds")) * time.Second, Out: os.Stdout,
+	}
+	switch c.Args().First() {
+	case "send":
+		return group.MulticastSend(c.Context, cfg)
+	case "listen":
+		_, err := group.MulticastListen(c.Context, cfg, 15*time.Second)
+		return err
+	}
+	return errors.New("cần `listen` hoặc `send`. Ví dụ: croc group multicast listen")
 }
 
 func groupReport(c *cli.Context) error {
