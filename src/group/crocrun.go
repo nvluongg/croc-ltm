@@ -3,7 +3,9 @@ package group
 import (
 	"context"
 	"fmt"
+	"os"
 	"strconv"
+	"sync"
 
 	"github.com/schollz/croc/v11/src/croc"
 	"github.com/schollz/croc/v11/src/redact"
@@ -71,7 +73,6 @@ func (s crocSettings) sendOptions(code string, onReady func(localRelayPort strin
 		HashAlgorithm:    "xxhash",
 		MulticastAddress: "239.255.255.250",
 		UploadLimiter:    s.limiter,
-		Quiet:            true, // D12: croc không được in code/mật khẩu ra màn hình (F11)
 		OnRelayReady:     onReady,
 	}
 }
@@ -94,9 +95,34 @@ func (s crocSettings) receiveOptions(code, outDir, senderAddr string) croc.Optio
 		NoUpdateCheck:    true,
 		Curve:            "p256",
 		MulticastAddress: "239.255.255.250",
-		Quiet:            true,
 		IP:               senderAddr,
 		DisableLocal:     senderAddr == "",
+	}
+}
+
+var (
+	quietMu   sync.Mutex
+	quietFile *os.File
+)
+
+// silenceCroc bỏ mọi thứ croc in ra stderr, vì trong đó có code (D12, F11). Phải gọi
+// trước mỗi lần tạo client.
+//
+// Không dùng Options.Quiet: nó cũng thay os.Stderr như ở đây, nhưng thay lại mỗi lần
+// tạo client. Nhiều phiên chạy cùng lúc thì phiên này ghi os.Stderr trong khi phiên kia
+// đang đọc (go test -race báo).
+func silenceCroc() {
+	quietMu.Lock()
+	defer quietMu.Unlock()
+	if quietFile == nil {
+		file, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+		if err != nil {
+			return
+		}
+		quietFile = file
+	}
+	if os.Stderr != quietFile {
+		os.Stderr = quietFile
 	}
 }
 
@@ -107,6 +133,7 @@ func runSend(ctx context.Context, s crocSettings, code, path string, onReady fun
 	if err != nil {
 		return err
 	}
+	silenceCroc()
 	// croc.NewCtx: khi ctx bị hủy (quá hạn, origin hủy lượt), croc tự dừng.
 	client, err := croc.NewCtx(ctx, s.sendOptions(code, onReady))
 	if err != nil {
@@ -119,6 +146,7 @@ func runSend(ctx context.Context, s crocSettings, code, path string, onReady fun
 
 // runReceive chạy MỘT phiên croc nhận file vào thư mục outDir.
 func runReceive(ctx context.Context, s crocSettings, code, outDir, senderAddr string) error {
+	silenceCroc()
 	client, err := croc.NewCtx(ctx, s.receiveOptions(code, outDir, senderAddr))
 	if err != nil {
 		return redact.Error(err, code, s.relayPass)

@@ -1,0 +1,9 @@
+# Cảnh báo -race có sẵn ở croc gốc và thư viện, không phải của phần nhóm viết.
+# Dùng với GORACE=suppressions=<file này>, xem race.ps1.
+
+# Thư viện số học: nhiều phiên PAKE cùng ghi lại ĐÚNG giá trị cũ vào một hằng số.
+race:saferith.maskEnd
+# Thư viện dò máy trong LAN, chỉ dùng ở chế độ seq, par, p2p.
+race:peerdiscovery.newPeerDiscovery
+# croc.go: che mã trong thông báo lỗi thì đọc nextReconnectRoom, đúng lúc phiên đang đặt nó.
+race:croc.(*Client).redactError
