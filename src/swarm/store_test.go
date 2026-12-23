@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sync"
@@ -237,8 +238,14 @@ func TestPublishDoesNotReplaceLateFile(t *testing.T) {
 func TestFinishRefusesSymlinkedFolder(t *testing.T) {
 	m, src := buildManifest(t, []testFile{{"anh/a.txt", []byte("a")}})
 	root, outside := openRoot(t), t.TempDir()
-	if err := os.Symlink(outside, filepath.Join(root.Name(), "anh")); err != nil {
-		t.Skip("máy này không cho tạo symlink:", err)
+	link := filepath.Join(root.Name(), "anh")
+	err := os.Symlink(outside, link)
+	if err != nil && runtime.GOOS == "windows" {
+		// Tạo symlink cần quyền Administrator; junction thì không, và cũng dẫn ra ngoài.
+		err = exec.Command("cmd", "/c", "mklink", "/J", link, outside).Run()
+	}
+	if err != nil {
+		t.Fatal("không tạo được liên kết:", err)
 	}
 	s := createStore(t, root, m)
 	copyChunks(t, openSource(t, src, m), s, allChunks(m))

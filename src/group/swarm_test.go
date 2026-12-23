@@ -9,7 +9,9 @@ import (
 	"io/fs"
 	"math/bits"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -261,6 +263,19 @@ func checkEventLogHas(t *testing.T, path, event string, want int) {
 	}
 }
 
+// makeLink tạo một symlink tới thư mục target. Windows chỉ cho Administrator tạo
+// symlink, nên ở đó dùng junction: ai cũng tạo được và cũng dẫn sang chỗ khác.
+func makeLink(t *testing.T, target, link string) {
+	t.Helper()
+	err := os.Symlink(target, link)
+	if err != nil && runtime.GOOS == "windows" {
+		err = exec.Command("cmd", "/c", "mklink", "/J", link, target).Run()
+	}
+	if err != nil {
+		t.Fatal("không tạo được liên kết:", err)
+	}
+}
+
 func TestSwarmSendsFolder(t *testing.T) {
 	base := t.TempDir()
 	folder := filepath.Join(base, "Bài tập")
@@ -273,9 +288,7 @@ func TestSwarmSendsFolder(t *testing.T) {
 	writeRandomFile(t, filepath.Join(folder, "anh"), "b.jpg", 300<<10)
 	writeRandomFile(t, filepath.Join(folder, "sau/hon"), "rỗng.txt", 0)
 	want := treeOf(t, base)
-	if err := os.Symlink("a.bin", filepath.Join(folder, "lien-ket")); err != nil {
-		t.Skip("máy này không tạo được symlink:", err)
-	}
+	makeLink(t, filepath.Join(folder, "anh"), filepath.Join(folder, "lien-ket"))
 	lab := newSwarmLab(t, OriginConfig{FilePath: folder, Expect: 2})
 	members := []*labMember{lab.join("may-1"), lab.join("may-2")}
 	lab.waitOrigin()
@@ -476,7 +489,8 @@ func TestSwarmHolderCrashesAfterHandover(t *testing.T) {
 // Hai máy giữ dữ liệu cùng xin về: chưa có ai thay nên cả hai ở lại tới khi máy
 // thứ ba xong.
 func TestSwarmHoldersAskToLeave(t *testing.T) {
-	lab, members, want := startLate(t, 6<<20, "3M", OriginConfig{LeaveWhenSafe: true}, func(cfg *MemberConfig) { cfg.LeaveWhenDone = true })
+	// File 12 MiB để máy thứ ba còn khoảng 1 s mà vào nhóm trước khi hai máy kia xong.
+	lab, members, want := startLate(t, 12<<20, "3M", OriginConfig{LeaveWhenSafe: true}, func(cfg *MemberConfig) { cfg.LeaveWhenDone = true })
 	// --leave-when-done: hai máy đầu xong là về ngay vì origin còn đó. Khi đó
 	// origin không có ai để giao lại nên phải ở lại tới khi máy thứ ba xong.
 	lab.waitMembers(members[0], members[1])
@@ -488,11 +502,15 @@ func TestSwarmHoldersAskToLeave(t *testing.T) {
 	checkFiles(t, want, members...)
 
 	lab, members, want = startLate(t, 8<<20, "1M", OriginConfig{LeaveWhenSafe: true})
+	// Nhấn Enter ngay khi từng máy biết người gửi đã thoát. Không chờ origin.Run
+	// trả về: chỉ cần nó đóng chậm 2 s là máy thứ ba đã xong, không còn gì để hỏi.
+	for _, m := range members[:2] {
+		waitFor(t, m.name+" biết người gửi đã thoát", func() bool { return strings.Contains(m.screen.String(), "Người gửi đã thoát") })
+		m.leave <- struct{}{}
+	}
 	if !lab.waitOrigin().HandedOver {
 		t.Fatal("origin không thoát sớm")
 	}
-	members[0].leave <- struct{}{}
-	members[1].leave <- struct{}{}
 	third := members[2]
 	for _, m := range members[:2] {
 		<-m.done
