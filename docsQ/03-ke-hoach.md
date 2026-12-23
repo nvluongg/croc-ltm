@@ -12,9 +12,9 @@
 | Cập nhật lần cuối | 2026-12-23 |
 | Nhánh làm việc | `feat/swarm` (mới có trên máy, chưa push) |
 | Commit nền | `88fe70a4` (croc 11.7.5 + `nvl-group`) |
-| Đã xong | Phase 0, Phase 1 |
+| Đã xong | Phase 0, 1, 2, 3 |
 | Lỗi có sẵn chưa sửa | L1, L2 ([xem](#lỗi-có-sẵn-cần-sửa)) |
-| **Tiếp theo** | **Phase 2, việc 2.1** ([đi tới](#phase-2-chọn-chunk-và-super-seeding)). Phase 3 và lỗi L1, L2 cũng làm được ngay, song song |
+| **Tiếp theo** | **Lỗi L1, L2** ([xem](#lỗi-có-sẵn-cần-sửa)), rồi **Phase 4, việc 4.1** ([đi tới](#phase-4-ghép-vào-croc-group---mode-swarm)) |
 | Đang chờ quyết định | Các mục ở [phần 8](#8-việc-cần-bạn-và-nhóm-chốt) |
 
 ### Bảng tiến độ
@@ -25,15 +25,15 @@ Ký hiệu: ✅ xong · 🔄 đang làm · ⬜ chưa làm · ⏸️ tạm hoãn
 |---|---|---|---|---|
 | 0 | Chuẩn bị: nhánh, gộp code, đo nền, tài liệu | – | ✅ | `88fe70a4` |
 | 1 | Manifest, bitfield, lưu chunk | 0 | ✅ | `07945ae9`, `005bc1da`, `16cd5cb9` |
-| 2 | Chọn chunk và super-seeding | 1 | ⬜ | |
-| 3 | Kết nối mã hoá giữa các máy | 1 | ⬜ | |
+| 2 | Chọn chunk và super-seeding | 1 | ✅ | `cb164568` |
+| 3 | Kết nối mã hoá giữa các máy | 1 | ✅ | `f629c33b`, `a530f664` |
 | L | Sửa lỗi có sẵn L1, L2 | 0 | ⬜ | |
 | 4 | Ghép vào `croc group --mode swarm` | 1, 2, 3, L | ⬜ | |
 | 5 | Xử lý lỗi, thoát sớm, tải tiếp | 4 | ⬜ | |
 | 6 | Log, report, đo đạc, thử trên nhiều laptop | 5 | ⬜ | |
 | 7 | Tuỳ chọn: qua Internet, relay phát lại | 6 | ⏸️ | |
 
-Phase 2 và 3 không phụ thuộc nhau nên hai người làm song song được.
+Từ Phase 4 bắt đầu sửa `src/group`, nên cần báo thành viên kia trước.
 
 ### Lỗi có sẵn cần sửa
 
@@ -56,6 +56,7 @@ Mỗi phiên thêm **một dòng ở trên cùng**.
 
 | Ngày | Ai | Đã làm | Dừng ở đâu, lưu ý |
 |---|---|---|---|
+| 2026-12-23 | Claude | **Xong Phase 2 và 3**: chọn chunk, super-seeding, kết nối mã hoá, `Node`. Tổng 64 test, chạy lặp 8 lần với `-race` | Chưa có lệnh để chạy tay; Phase 4 mới ghép vào `croc group`. Chưa chạy test trên Windows |
 | 2026-12-23 | Claude | **Xong Phase 1**: `src/swarm` (manifest, bitfield, lưu chunk, thư mục, tải tiếp), 26 test, chạy với `-race` trên Linux | Chưa chạy test trên Windows: `go test ./src/swarm`. Khác thiết kế ban đầu ở 4 điểm, xem đầu Phase 1 |
 | 2026-12-23 | Claude | Chốt quy tắc **2 máy trực** (4.9), đưa tải tiếp (4.11) từ Phase 7 lên Phase 5; thử trên mô hình (`rotate`) | Chưa viết code |
 | 2026-12-23 | Claude | Thêm vào thiết kế: origin thoát sớm (4.9), gửi thư mục (4.10); thử thoát sớm trên mô hình | Chưa viết code. Manifest ở Phase 1 giờ chứa **danh sách file** |
@@ -185,10 +186,12 @@ Mỗi khung sau đó có dạng `[seq: 8 byte][loại: 1 byte][nội dung]`, mã
 |---|---|---|
 | `HELLO` | rỗng | Xác nhận khoá |
 | `BITFIELD` | mảng bit | Tôi đang có những chunk này |
-| `HAVE` | số thứ tự chunk | Tôi vừa có thêm chunk này |
+| `HAVE` | một hoặc nhiều số thứ tự chunk | Tôi vừa có thêm những chunk này |
 | `REQUEST` | số thứ tự chunk | Cho tôi chunk này |
 | `PIECE` | số thứ tự, vị trí trong chunk, ≤ 32 KiB dữ liệu | Một phần của chunk |
-| `REJECT` | số thứ tự chunk | Tôi bận hoặc không có, hỏi người khác |
+| `REJECT` | số thứ tự chunk | Tôi không đưa được chunk này, hỏi người khác |
+| `NEED` | rỗng | Tôi đang kẹt, hãy hé lộ thêm (chỉ gửi cho origin) |
+| `PING` | rỗng | Giữ kết nối; 30 s không nghe gì thì coi như đứt |
 | `ASK_STAY`, `STAY_OK`, `STAY_NO` | rỗng | Nhờ trực thay và trả lời (mục 4.9, Phase 5) |
 
 ### 4.6 Chọn chunk
@@ -205,7 +208,7 @@ Nếu origin nói thật là "tôi có đủ mọi chunk", ai cũng xin origin v
 - Origin chỉ **hé lộ** (gửi `HAVE`) cho mỗi người tối đa 4 chunk mà chưa ai có.
 - Người đó tải xong và báo `HAVE` thì origin hé lộ chunk tiếp theo.
 - Chunk đã hé lộ mà người giữ nó rớt mạng, và không còn ai có, thì hé lộ lại cho người khác.
-- Người không nối được tới thành viên nào ngoài origin thì được hé lộ tất cả.
+- Máy nào kẹt (2 s không có gì để xin) thì gửi `NEED`, và được hé lộ cả chunk đã có người khác giữ.
 
 ### 4.8 Khi có lỗi
 
@@ -324,67 +327,56 @@ Lưới an toàn cuối cùng: dù mọi người đã về, phần đã tải k
 
 ---
 
-### Phase 2: chọn chunk và super-seeding
+### Phase 2: chọn chunk và super-seeding ✅
 
-**Mục tiêu:** hai hàm thuần (không mạng, không đồng hồ) giống cách nhóm viết `schedule.go`.
-**File mới:** `src/swarm/picker.go`, `seeder.go`.
-**Tham khảo:** hàm `pick` và `reveal` trong [mo-hinh/main.go](minh-chung/mo-hinh/main.go).
+**Kết quả:** `src/swarm/picker.go` (chọn chunk, chọn máy) và `src/swarm/seeder.go` (hé lộ chunk). Cả hai không biết gì về mạng; `sim_test.go` mô phỏng cả nhóm.
 
-- [ ] **2.1 `picker.go`**
-  ```go
-  type PeerView struct { ID int; Have Bitfield; Inflight int; IsOrigin bool }
-  type PickInput struct { Mine Bitfield; Requested map[int]bool; Peers []PeerView; MaxPerPeer int; Rand *rand.Rand }
-  func Pick(in PickInput) (chunk, peer int, ok bool)
-  ```
-- [ ] **2.2 `seeder.go`**
-  ```go
-  type Seeder struct { ... }
-  func NewSeeder(chunks, window int) *Seeder
-  func (s *Seeder) PeerJoined(id int, onlyOrigin bool) ; PeerLeft(id int)
-  func (s *Seeder) PeerHas(id, chunk int)
-  func (s *Seeder) Reveal(id int) []int // chunk mới được hé lộ cho máy id
-  ```
-- [ ] **2.3 Test mô phỏng:** N máy, vòng lặp theo "nhịp", không mạng. Kiểm tra mọi người nhận đủ và mỗi chunk rời origin đúng một lần khi không ai rớt.
+- [x] 2.1 `Picker`: `AddPeer`, `RemovePeer`, `PeerHas`, `Requested`, `Finished`, `Pick`
+- [x] 2.2 `Seeder`: `PeerJoined`, `PeerLeft`, `PeerHas`, `Reveal(id, now, need)`
+- [x] 2.3 Mô phỏng 1, 2, 4, 10, 30 máy: ai cũng nhận đủ, origin gửi mỗi chunk đúng một lần
 
-**Test bắt buộc:** chọn đúng chunk hiếm nhất; không chọn chunk đang xin; máy đã đầy chỗ thì bỏ qua; người giữ chunk rớt thì chunk được hé lộ lại; máy chỉ thấy origin nhận đủ file.
+**Khác thiết kế ban đầu:**
+1. `Picker` giữ trạng thái thay vì là hàm thuần nhận cả danh sách mỗi lần, để không phải đếm lại độ hiếm của 8192 chunk sau mỗi tin.
+2. Thêm khung `NEED` thay cho cờ `onlyOrigin`. Máy nào không có gì để xin trong 2 s thì tự báo origin. Cách này xử lý được mọi kiểu kẹt (bị cô lập, máy giữ chunk quá chậm, nối được một phần), không chỉ trường hợp chỉ nối được với origin.
+3. Khi cứu máy kẹt, origin bỏ qua chunk đang có máy khác tải. Không có quy tắc này, trong test có một máy bị cô lập, origin phải upload 2,23 lần thay vì 2,00 lần.
 
-**Dễ sai:** treo khi chunk đã hé lộ cho một máy rồi máy đó rớt. Test `PeerLeft` cho đúng trường hợp này.
-
-**Xong khi:** test qua, mô phỏng N = 2, 4, 10, 30 đều kết thúc. **Commit:** `feat(swarm): add rarest-first picker and super-seeding`
+Cửa sổ hé lộ 4 chunk được chọn sau khi mô phỏng 4, 8 và 16: cỡ lớn hơn không nhanh hơn, và làm origin gửi thừa nhiều hơn khi có máy bị cô lập.
 
 ---
 
-### Phase 3: kết nối mã hoá giữa các máy
+### Phase 3: kết nối mã hoá giữa các máy ✅
 
-**Mục tiêu:** hai tiến trình trao đổi chunk an toàn qua TCP.
-**File mới:** `src/swarm/keys.go`, `wire.go`, `peer.go`, `node.go`.
+**Kết quả:** các máy trao đổi chunk qua TCP thật, có mã hoá.
 
-- [ ] **3.1 `keys.go`:** `NewMaster`, `PairKey(master, a, b)`, `sessionKeys(pairKey, nonceA, nonceB, idA, idB)`.
-- [ ] **3.2 `wire.go`:** mã hoá/giải mã khung ở mục 4.5, kiểm tra `seq`, giới hạn cỡ khung 64 KiB, thời hạn đọc/ghi.
-- [ ] **3.3 `peer.go`:** một kết nối. Một goroutine đọc, một goroutine ghi; dùng được hai chiều.
-- [ ] **3.4 `node.go`:** một máy trong swarm.
-  ```go
-  type Config struct {
-      ID int; Store *Store; Manifest *Manifest
-      Limiter *rate.Limiter           // dùng chung với croc group
-      Seed bool                       // origin
-      OnProgress func(have int); OnBadPeer func(peer, chunk int)
-  }
-  func NewNode(cfg Config) (*Node, error)
-  func (n *Node) Port() int
-  func (n *Node) SetPeers(peers []Peer) // {ID, Addrs, Key}: thêm, bớt máy
-  func (n *Node) Run(ctx context.Context) error // người nhận: trả về khi đủ file
-  ```
+- [x] 3.1 `keys.go`: `NewMaster()`, `PairKey(master, a, b)`
+- [x] 3.2 `wire.go`: bắt tay, khung mã hoá có số thứ tự
+- [x] 3.3 `peer.go`: một kết nối, dùng được hai chiều
+- [x] 3.4 `node.go`: một máy trong swarm
 
-**Test bắt buộc:** 1 origin + 3 người trên 127.0.0.1 nhận đúng file; sai khoá bị từ chối; khung bị sửa 1 bit hoặc phát lại thì ngắt; đóng `ctx` thì mọi goroutine thoát; giới hạn tốc độ đúng khi phục vụ nhiều người; chạy với `-race`.
+**Phase 4 dùng các hàm này:**
+```go
+ln, err := swarm.Listen()               // mở cổng 9050–9059 TRƯỚC, để báo số cổng trong group-hello
+n, err := swarm.NewNode(swarm.Config{
+    ID: id, Store: store, Listener: ln, Limiter: limiter,
+    Seed:      true,                    // chỉ origin
+    OnBadPeer: func(peer, chunk int) {}, // báo origin (group-swarm-bad)
+    OnWarning: func(err error) {},
+})
+n.SetPeers([]swarm.Peer{{ID: 2, Origin: false, Addrs: []string{"192.168.1.5:9050"}, Key: key}})
+err = n.Wait(ctx)                       // đủ mọi chunk; Node vẫn phục vụ tiếp
+n.Stats()                               // số chunk đã có, byte nhận và gửi theo từng máy
+n.Ban(id)                               // origin gọi khi có đủ người báo
+n.Close()                               // rồi mới đóng Store
+```
 
-**Dễ sai:**
-- Hai máy cùng nối tới nhau tạo ra hai kết nối. Quy tắc: giữ kết nối do máy có **ID nhỏ hơn** mở.
-- Probe có hướng (A tới được B, B chưa chắc tới được A). Cả hai cùng thử nối, bên nào được thì dùng, vì một kết nối dùng được cả hai chiều.
-- Gọi `limiter.WaitN(n)` với `n` lớn hơn burst sẽ lỗi. Mỗi `PIECE` ≤ 32 KiB nên an toàn.
-- Dùng cổng cố định **9050–9059**, cùng kiểu với probe (9040–9049), để mở firewall theo dải.
+**Các tình huống đã có test ở tầng này:** máy gian lận, máy thoát giữa chừng, vào muộn, chỉ nối được một chiều, bị cô lập, máy im lặng, file nguồn bị sửa, tải tiếp, giới hạn upload, kẻ đứng giữa sửa, phát lại, bỏ hoặc đổi thứ tự khung.
 
-**Xong khi:** test qua với `-race`. **Commit:** `feat(swarm): add encrypted peer connections`
+**Tốc độ** ([swarm-code.csv](minh-chung/swarm-code.csv), mọi máy trong một tiến trình): 20 MB, 4 MiB/s mỗi máy: 3,9 s với 4 người, 5,1–5,2 s với 10 người, origin upload 1,00 lần. Không giới hạn, 1 người: khoảng 236 MB/s.
+
+**Cần nhớ:**
+- Hàm gọi lại (`OnBadPeer`, `OnWarning`) chạy trên goroutine của Node. Trong `src/group` phải chuyển qua `o.emit(...)`.
+- `OnBadPeer` chỉ là lời báo của **một** máy. Origin chỉ `Ban` khi có từ 2 máy báo (mục 4.8).
+- Chưa có endgame: cuối lần tải có thể phải chờ một máy chậm trả nốt chunk (tối đa 60 s rồi bỏ máy đó). Làm ở việc 5.5.
 
 ---
 
@@ -400,7 +392,7 @@ Lưới an toàn cuối cùng: dù mọi người đã về, phần đã tải k
 | `src/group/protocol.go` | Struct của các tin; tăng `protocolVersion` lên 2 |
 | `src/group/schedule.go` | Hằng `modeSwarm` |
 | `src/group/origin.go` | `NewOrigin` nhận mode mới, và nhận thư mục khi mode là `swarm`; `maybeStart` gọi `startSwarm`; `onMemberMessage` thêm các `case`; `allFinished` tính trạng thái mới |
-| `src/group/member.go` | `loop` thêm `case`; mở cổng swarm trước khi gửi hello |
+| `src/group/member.go` | `loop` thêm `case`; mở cổng bằng `swarm.Listen()` trước khi gửi hello |
 | `src/cli/group.go` | Mô tả của cờ `--mode` |
 | `scripts/group/firewall.ps1` | Mở thêm 9050–9059 |
 | `scripts/group/thu-1-may.ps1` | Thêm `"swarm"` vào `ValidateSet` của `$Mode` (dòng 31) |
@@ -439,8 +431,8 @@ Lưới an toàn cuối cùng: dù mọi người đã về, phần đã tải k
 ### Phase 5: xử lý lỗi
 
 - [ ] **5.1 Gian lận:** `--corrupt-forward` ở chế độ swarm sửa 1 bit khi phục vụ chunk. Người nhận ngắt ngay; origin cấm khi có từ 2 người báo.
-- [ ] **5.2 Rớt giữa chừng:** tắt một member khi đang chạy; những người khác vẫn xong.
-- [ ] **5.3 Vào muộn:** member vào sau khi đã bắt đầu vẫn nhận đủ, origin không gửi lại chunk đã có người giữ.
+- [ ] **5.2 Rớt giữa chừng** (tầng `src/swarm` đã xử lý và có test; còn phần `croc group`)**:** tắt một member khi đang chạy; những người khác vẫn xong.
+- [ ] **5.3 Vào muộn** (như trên)**:** member vào sau khi đã bắt đầu vẫn nhận đủ, origin không gửi lại chunk đã có người giữ.
 - [ ] **5.4 Không nối thẳng được:** member không tới được ai thì chờ một người xong rồi nhận kiểu `p2p` qua relay (dùng `planTransfers` sẵn có).
 - [ ] **5.5 Endgame:** còn ≤ 8 chunk thì xin từ hai máy, chunk nào tới trước thì lấy.
 - [ ] **5.6 Member không dừng khi mất origin:** ở chế độ swarm, `loop` mất kênh điều khiển thì chuyển sang tự hoàn tất (mục 4.9).
@@ -514,6 +506,6 @@ Trước khi mở Pull Request, `AGENTS.md` của repo yêu cầu chạy `go fix
 |---|---|---|---|
 | 1 | Brief của nhóm đang để "chia mảnh kiểu BitTorrent" **ngoài phạm vi** (mục 2, D6). Nhóm có đồng ý mở lại không? | Đồng ý, thêm thành chế độ mới, không bỏ `p2p`. Phase 1–3 nằm riêng trong `src/swarm` nên chưa đụng tới phần của nhóm | Phase 4 |
 | 2 | Hạn nộp hoặc demo tiếp theo là ngày nào? | Quyết định dừng ở phase nào | Phase 4 |
-| 3 | Ai làm Phase 2, ai làm Phase 3, ai sửa L1 và L2? | Bạn làm Phase 1–3; thành viên kia sửa L1, L2 | Phase 2 |
+| 3 | Ai sửa L1 và L2? | Thành viên kia, vì hai lỗi nằm trong `src/group` | Phase 4 |
 | 4 | Có mấy laptop để đo, dùng wifi hay dây? | Ít nhất 4 máy; có switch dây càng tốt | Phase 6 |
 | 5 | ~~Cần mấy người nhận đủ thì origin được thoát?~~ | **Đã chốt: 2** (2026-12-23) | – |

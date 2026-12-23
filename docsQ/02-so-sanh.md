@@ -11,7 +11,7 @@ Bài toán: gửi **một file cho N người**. Có ba bản cần phân biệt
 |---|---|---|
 | **A. croc gốc** 11.7.5 | Gửi 1-1, N người thì gửi N lần | Có sẵn |
 | **B. `croc group`** | Nhóm đã làm: ai nhận **đủ file** thì gửi tiếp | **Đã có code**, đo được |
-| **C. swarm** | Đề xuất: ai có **chunk nào** thì gửi chunk đó ngay | **Chưa có code croc**, mới có mô hình |
+| **C. swarm** | Đề xuất: ai có **chunk nào** thì gửi chunk đó ngay | Đã có code truyền chunk (`src/swarm`, Phase 1–3), **chưa có lệnh để chạy** |
 
 File 20 MB, mỗi máy upload tối đa 4 MiB/s:
 
@@ -19,10 +19,11 @@ File 20 MB, mỗi máy upload tối đa 4 MiB/s:
 |---|---:|---:|---:|---|
 | A. croc gốc, gửi lần lượt | 17,4 s | 43,6 s | 10 lần file | Đo thật [M3] |
 | B. `croc group --mode p2p` | 13,5 s | 18,3 s | 3 lần file | Đo thật [M3] |
-| C. swarm | **3,9 s** | **4,3 s** | **1 lần file** | **Mô hình**, không phải croc [M5] |
+| C. swarm, mô hình | 3,9 s | 4,3 s | 1 lần file | Mô hình, không phải croc [M5] |
+| C. swarm, **code thật** của phần truyền chunk | **3,9 s** | **5,1–5,2 s** | **1 lần file** | Đo thật, nhưng chưa ghép vào `croc group` [M9] |
 
 Ba điều cần nhớ khi trình bày:
-1. Số của C là từ mô hình. Croc thật sẽ chậm hơn một chút; ước lượng ở [mục 4](#4-mô-hình-có-đáng-tin-không).
+1. Số của C chưa tính relay, PAKE và việc vào nhóm, vì chưa ghép vào `croc group`. Xem [mục 4](#4-mô-hình-có-đáng-tin-không).
 2. Lợi ích chỉ rõ khi **upload của người gửi là nút thắt**. Các máy chung một wifi thì có thể không nhanh hơn ([mục 6](#6-khi-nào-swarm-không-giúp-ích)).
 3. Mọi phép đo ở đây chạy trên **một máy Linux**, chưa phải nhiều laptop.
 
@@ -53,7 +54,7 @@ S ──file──► R4              xong rồi mới: ...             tất c�
 
 ## 2. Bảng so sánh chi tiết
 
-Ký hiệu: ✅ có trong code · 🔷 đề xuất, chưa làm.
+Ký hiệu: ✅ có trong code · 🔷 swarm: phần truyền chunk đã có trong `src/swarm`, các phần còn lại xem [kế hoạch](03-ke-hoach.md).
 
 | Tiêu chí | A. croc gốc | B. `croc group` | C. swarm |
 |---|---|---|---|
@@ -135,6 +136,8 @@ Mô hình luôn **lạc quan hơn** vì bỏ qua bắt tay và mã hoá. Ở `p2
 
 **Suy ra (ước lượng, chưa đo):** swarm chỉ bắt tay ở lúc đầu, nên bản croc thật có thể vào khoảng 4,5–5 s thay vì 4,3 s với 10 người. Phase 6 sẽ thay số này bằng số đo.
 
+**Cập nhật sau Phase 3:** code thật của phần truyền chunk, có mã hoá, mất 5,1–5,2 s với 10 người và 3,9 s với 4 người **[M9]**. Mọi máy nằm trong một tiến trình, chưa qua `croc group`.
+
 ---
 
 ## 5. Kết quả đầy đủ
@@ -197,6 +200,7 @@ Khi demo trên wifi, dùng `--throttleUpload` để mô phỏng đường upload
 | M4 | Log một lần chạy `p2p` thật | [log-trich.txt](minh-chung/log-trich.txt) | `bench.sh` |
 | M5 | Mô hình, trường hợp thường | [mohinh.csv](minh-chung/mohinh.csv) | `mo-hinh/chay-tat-ca.sh` |
 | M6 | Mô hình, tình huống khó | [mohinh-tinh-huong.csv](minh-chung/mohinh-tinh-huong.csv) | `mo-hinh/chay-tat-ca.sh` |
+| M9 | Code thật `src/swarm`, có mã hoá, chưa ghép `croc group` | [swarm-code.csv](minh-chung/swarm-code.csv) | `$env:SWARM_PERF = "1"; go test -run TestPerf -v ./src/swarm` |
 | M7, M8 | Hai lỗi có sẵn L1, L2 | [log-trich.txt](minh-chung/log-trich.txt) | Xem [kế hoạch](03-ke-hoach.md#lỗi-có-sẵn-cần-sửa) |
 
 Điều kiện đo: ngày 2026-12-23, một máy ảo Linux 2 nhân CPU, relay và mọi máy là các tiến trình trên cùng máy đó. croc build với thẻ `croc_no_tailcat`. `--throttleUpload 4M`.

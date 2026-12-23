@@ -6,6 +6,7 @@
 | `bo-sung.sh` → `ket-qua-bo-sung.txt` | Hai người dùng cùng một mã trên croc gốc; đo lại `p2p` N = 10 |
 | `log-trich.txt` | Trích log thật, đã che mã nhóm |
 | `mo-hinh/` → `mohinh.csv`, `mohinh-tinh-huong.csv` | **Mô hình** swarm và các cách khác. Không phải code croc |
+| `swarm-code.csv` | Code thật của `src/swarm` (có mã hoá), mọi máy trong một tiến trình. Chạy lại: đặt `SWARM_PERF=1` rồi `go test -run TestPerf -v ./src/swarm` |
 
 ## Chạy lại
 
