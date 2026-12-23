@@ -250,6 +250,51 @@ func TestSwarmThreeMembers(t *testing.T) {
 	}
 }
 
+// Một máy nhận tự giới hạn upload rất thấp: nó gửi đúng mức đó, và cả nhóm không bị
+// kéo chậm theo.
+func TestSwarmMemberLimitsItself(t *testing.T) {
+	const size, own = 12 << 20, 128 << 10
+	dir := t.TempDir()
+	path, _ := writeRandomFile(t, dir, "phim.bin", size)
+	want := treeOf(t, dir)
+	lab := newSwarmLab(t, OriginConfig{FilePath: path, Expect: 4, ThrottleUpload: "4M"})
+	weak := lab.join("may-yeu", func(c *MemberConfig) { c.ThrottleUpload = "128k" })
+	// Xin giới hạn cao hơn mức origin đặt thì không được.
+	greedy := lab.join("may-tham", func(c *MemberConfig) { c.ThrottleUpload = "100M" })
+	members := []*labMember{weak, greedy, lab.join("may-3"), lab.join("may-4")}
+	result := lab.waitOrigin()
+	lab.waitMembers(members...)
+	checkFiles(t, want, members...)
+	if !strings.Contains(weak.screen.String(), "tự giới hạn upload ở 128k/s") {
+		t.Error("máy yếu không báo giới hạn của nó")
+	}
+	if strings.Contains(greedy.screen.String(), "tự giới hạn") {
+		t.Error("giới hạn cao hơn mức origin đặt mà vẫn được dùng")
+	}
+	for _, m := range result.Members {
+		t.Logf("%s: gửi %s, xong sau %.1f s", m.Name, mibText(m.Uploaded), m.Elapsed.Seconds())
+		// Lúc đầu được gửi ngay một lượng bằng một giây tốc độ.
+		if most := own * (result.Total.Seconds() + 2); m.Name == "may-yeu" && float64(m.Uploaded) > most {
+			t.Errorf("máy yếu gửi %d byte, giới hạn cho phép khoảng %.0f", m.Uploaded, most)
+		}
+	}
+	// Mỗi chunk từ máy yếu mất 2 s; bị nó giữ chỗ thì phải mất hàng chục giây.
+	if result.Total > 15*time.Second {
+		t.Errorf("mất %.1f s, bị máy yếu kéo chậm", result.Total.Seconds())
+	}
+}
+
+func TestMemberRejectsBadThrottle(t *testing.T) {
+	code, err := NewGroupCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = RunMember(context.Background(), MemberConfig{Code: code, OutDir: t.TempDir(), ThrottleUpload: "nhanh"})
+	if err == nil || !strings.Contains(err.Error(), "--throttleUpload") {
+		t.Errorf("lỗi %v", err)
+	}
+}
+
 func checkEventLogHas(t *testing.T, path, event string, want int) {
 	t.Helper()
 	count := 0

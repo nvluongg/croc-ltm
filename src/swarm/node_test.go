@@ -38,6 +38,8 @@ type testSwarm struct {
 	stores map[int]*Store
 	// reach(from, to): máy from có địa chỉ của máy to để nối tới không.
 	reach func(from, to int) bool
+	// group(id): cụm mạng của máy id, origin dùng để hé lộ chunk. nil = chung một cụm.
+	group func(id int) int
 
 	mu  sync.Mutex
 	bad map[int][]int // máy báo → các máy bị báo gửi chunk sai
@@ -97,6 +99,9 @@ func (g *testSwarm) connect() {
 				continue
 			}
 			p := Peer{ID: other, Origin: other == 0, Key: PairKey(g.master, id, other)}
+			if g.group != nil {
+				p.Group = g.group(other)
+			}
 			if g.reach(id, other) {
 				p.Addrs = []string{"127.0.0.1:" + strconv.Itoa(o.Port())}
 			}

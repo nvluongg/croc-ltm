@@ -60,6 +60,7 @@ func groupCommand() *cli.Command {
 					&cli.StringFlag{Name: "out", Value: ".", Usage: "thư mục lưu file nhận được"},
 					&cli.StringFlag{Name: "name", Value: "", Usage: "tên hiển thị trong nhóm (mặc định: tên máy)"},
 					&cli.BoolFlag{Name: "leave-when-done", Usage: "swarm: tự xin về ngay khi nhận xong (không có cờ này thì ở lại giúp, nhấn Enter để về)"},
+					&cli.StringFlag{Name: "throttleUpload", Value: "", Usage: "swarm: giới hạn tốc độ gửi của riêng máy này, ví dụ 256k (dùng giá trị nhỏ hơn giữa nó và giới hạn người gửi đặt)"},
 					// Cờ ẩn, CHỈ ĐỂ DEMO mục 10 của brief: máy này gửi tiếp bản bị sửa 1 byte.
 					&cli.BoolFlag{Name: "corrupt-forward", Hidden: true, Usage: "demo: khi gửi tiếp thì cố ý sửa 1 byte"},
 				},
@@ -130,6 +131,7 @@ func groupJoin(c *cli.Context) error {
 		CorruptForward: c.Bool("corrupt-forward"),
 		Leave:          enter,
 		LeaveWhenDone:  c.Bool("leave-when-done"),
+		ThrottleUpload: flagFromAnyLevel(c, "throttleUpload"),
 	})
 	if err != nil {
 		return err

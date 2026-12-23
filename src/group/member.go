@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/schollz/croc/v11/src/message"
+	"golang.org/x/time/rate"
 )
 
 // tempDirName là thư mục tạm (nằm trong thư mục nhận) của croc group:
@@ -45,6 +46,9 @@ type MemberConfig struct {
 	Leave <-chan struct{}
 	// LeaveWhenDone: tự xin về ngay khi nhận xong (chỉ chế độ swarm).
 	LeaveWhenDone bool
+	// ThrottleUpload: giới hạn upload riêng của máy này, ví dụ "256k" (chỉ chế độ
+	// swarm). Dùng giá trị nhỏ hơn giữa nó và giới hạn origin đặt. "" = không có.
+	ThrottleUpload string
 }
 
 // MemberResult là kết quả khi nhóm đã hoàn tất.
@@ -71,6 +75,10 @@ type member struct {
 	leaveSignal   chan struct{}
 	leaveWhenDone bool
 	saidStay      bool
+
+	// --throttleUpload của chính máy này; ownLimited: nó đang được áp dụng.
+	ownLimiter *rate.Limiter
+	ownLimited bool
 
 	// mu bảo vệ các trường bên dưới: vòng đọc tin, goroutine nhận và các
 	// goroutine gửi tiếp cùng dùng chúng.
@@ -100,6 +108,10 @@ func RunMember(ctx context.Context, cfg MemberConfig) (*MemberResult, error) {
 	if out == nil {
 		out = os.Stdout
 	}
+	ownLimiter, err := newLimiter(cfg.ThrottleUpload) // sai thì báo ngay, trước khi vào nhóm
+	if err != nil {
+		return nil, err
+	}
 	name := cfg.Name
 	if name == "" {
 		name = hostName()
@@ -120,6 +132,7 @@ func RunMember(ctx context.Context, cfg MemberConfig) (*MemberResult, error) {
 
 		leaveSignal:   make(chan struct{}, 1),
 		leaveWhenDone: cfg.LeaveWhenDone,
+		ownLimiter:    ownLimiter,
 	}
 	defer mem.cleanTemp()
 	if mem.corrupt {
@@ -176,7 +189,13 @@ func RunMember(ctx context.Context, cfg MemberConfig) (*MemberResult, error) {
 		mem.name = given
 	}
 	mem.printf("IP card mạng thật: %s; cổng probe %d.", strings.Join(lanIPs(), ", "), mem.probe.port())
-	if mem.welcome.Throttle != "" && (mem.welcome.Mode == modeP2P || mem.welcome.Mode == modeSwarm) {
+	switch {
+	case mem.ownLimited:
+		mem.printf("Máy này tự giới hạn upload ở %s/s.", cfg.ThrottleUpload)
+	case cfg.ThrottleUpload != "" && mem.welcome.Mode != modeSwarm:
+		mem.printf("[!] --throttleUpload của máy nhận chỉ có tác dụng ở chế độ swarm; nhóm này dùng %s.", mem.welcome.Mode)
+	}
+	if !mem.ownLimited && mem.welcome.Throttle != "" && (mem.welcome.Mode == modeP2P || mem.welcome.Mode == modeSwarm) {
 		mem.printf("Origin đặt giới hạn %s/s cho máy này khi gửi tiếp cho người khác.", mem.welcome.Throttle)
 	}
 	mem.printf("Đang chờ origin bắt đầu gửi...")
@@ -285,6 +304,13 @@ func (mem *member) readWelcome() error {
 	limiter, err := newLimiter(mem.welcome.Throttle)
 	if err != nil {
 		return err
+	}
+	// Giới hạn riêng của máy này. Các chế độ khác không dùng, vì ở đó origin tính
+	// hạn chờ mỗi lượt theo giới hạn chung và sẽ hủy lượt của máy chậm hơn.
+	if own := limiterRate(mem.ownLimiter); own > 0 && mem.welcome.Mode == modeSwarm {
+		if given := limiterRate(limiter); given == 0 || own < given {
+			limiter, mem.ownLimited = mem.ownLimiter, true
+		}
 	}
 	mem.settings.limiter = limiter
 	// Khóa probe: từ giờ cổng probe của máy này trả lời với memberID của nó.
