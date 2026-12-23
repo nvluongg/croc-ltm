@@ -57,6 +57,8 @@ Write-Host "File thu: $file ($SizeMB MB), SHA-256 $wantHash"
 
 $started = @()
 function Start-Role([string]$name, [string[]]$arguments) {
+    # Start-Process khong tu dat ngoac kep, nen duong dan co dau cach se bi cat doi.
+    $arguments = $arguments | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }
     $p = Start-Process -FilePath $exePath -ArgumentList $arguments -PassThru -WindowStyle Hidden `
         -RedirectStandardOutput (Join-Path $work "$name.log") -RedirectStandardError (Join-Path $work "$name.err.log")
     $script:started += $p
