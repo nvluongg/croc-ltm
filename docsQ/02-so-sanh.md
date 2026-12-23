@@ -11,20 +11,21 @@ Bài toán: gửi **một file cho N người**. Có ba bản cần phân biệt
 |---|---|---|
 | **A. croc gốc** 11.7.5 | Gửi 1-1, N người thì gửi N lần | Có sẵn |
 | **B. `croc group`** | Nhóm đã làm: ai nhận **đủ file** thì gửi tiếp | **Đã có code**, đo được |
-| **C. swarm** | Đề xuất: ai có **chunk nào** thì gửi chunk đó ngay | Đã có code truyền chunk (`src/swarm`, Phase 1–3), **chưa có lệnh để chạy** |
+| **C. `croc group --mode swarm`** | Cải tiến: ai có **chunk nào** thì gửi chunk đó ngay | **Đã có code**, đo được trên một máy; chưa thử trên nhiều laptop |
 
 File 20 MB, mỗi máy upload tối đa 4 MiB/s:
 
-| | 4 người | 10 người | Người gửi upload (10 người) | Loại số liệu |
-|---|---:|---:|---:|---|
-| A. croc gốc, gửi lần lượt | 17,4 s | 43,6 s | 10 lần file | Đo thật [M3] |
-| B. `croc group --mode p2p` | 13,5 s | 18,3 s | 3 lần file | Đo thật [M3] |
-| C. swarm, mô hình | 3,9 s | 4,3 s | 1 lần file | Mô hình, không phải croc [M5] |
-| C. swarm, **code thật** của phần truyền chunk | **3,9 s** | **5,1–5,2 s** | **1 lần file** | Đo thật, nhưng chưa ghép vào `croc group` [M9] |
+| | 4 người | 10 người | Người gửi upload (10 người) |
+|---|---:|---:|---:|
+| A. croc gốc, gửi lần lượt | 17,5 s | 43,8 s | 10 lần file |
+| B. `croc group --mode p2p` | 13,5 s | 18,3 s | 3 lần file |
+| C. `croc group --mode swarm` | **4,1 s** | **5,1 s** | **1 lần file** |
+
+Cả ba dòng đều đo bằng chương trình thật, trung bình 3 lần **[M10]**. Với 10 người, swarm nhanh hơn croc gốc khoảng 8,6 lần và nhanh hơn `p2p` khoảng 3,6 lần.
 
 Ba điều cần nhớ khi trình bày:
-1. Số của C chưa tính relay, PAKE và việc vào nhóm, vì chưa ghép vào `croc group`. Xem [mục 4](#4-mô-hình-có-đáng-tin-không).
-2. Lợi ích chỉ rõ khi **upload của người gửi là nút thắt**. Các máy chung một wifi thì có thể không nhanh hơn ([mục 6](#6-khi-nào-swarm-không-giúp-ích)).
+1. Thời gian của B và C tính từ lúc nhóm bắt đầu, **không** tính lúc mọi người vào nhóm. Thời gian của A tính cả bắt tay từng người.
+2. Lợi ích chỉ rõ khi **upload của người gửi là nút thắt**. Không giới hạn tốc độ trên cùng một máy thì `par` còn nhanh hơn swarm (2,2 s so với 2,7 s, **[M12]**); các máy chung một wifi cũng có thể không nhanh hơn ([mục 6](#6-khi-nào-swarm-không-giúp-ích)).
 3. Mọi phép đo ở đây chạy trên **một máy Linux**, chưa phải nhiều laptop.
 
 ---
@@ -54,32 +55,32 @@ S ──file──► R4              xong rồi mới: ...             tất c�
 
 ## 2. Bảng so sánh chi tiết
 
-Ký hiệu: ✅ có trong code · 🔷 swarm: phần truyền chunk đã có trong `src/swarm`, các phần còn lại xem [kế hoạch](03-ke-hoach.md).
+Ký hiệu: ✅ có trong code.
 
 | Tiêu chí | A. croc gốc | B. `croc group` | C. swarm |
 |---|---|---|---|
-| Người nhận mỗi mã | 1 | ✅ Nhiều | 🔷 Nhiều (dùng lại B) |
-| Người thứ hai nhập cùng mã | Bị từ chối **[M1][M2]** | ✅ Vào nhóm | 🔷 Vào nhóm |
-| Ai upload | Chỉ người gửi | ✅ Người gửi + ai đã xong | 🔷 Mọi người, ngay khi có chunk đầu |
-| Đơn vị chuyển tiếp | – | Cả file | 🔷 Chunk 256 KiB trở lên |
-| Bắt đầu gửi tiếp khi nào | – | Nhận xong 100 % | 🔷 Nhận xong chunk đầu tiên |
-| Phát hiện dữ liệu sai | Hash cả file (xxhash) | ✅ SHA-256 cả file | 🔷 SHA-256 từng chunk + cả file |
-| Phải tải lại khi có dữ liệu sai | Cả file | Cả file | 🔷 Một chunk |
-| Mã hoá đầu-cuối | Có | ✅ Có, mỗi lượt một khoá | 🔷 Có, mỗi cặp máy một khoá |
+| Người nhận mỗi mã | 1 | ✅ Nhiều | ✅ Nhiều (dùng lại B) |
+| Người thứ hai nhập cùng mã | Bị từ chối **[M1][M2]** | ✅ Vào nhóm | ✅ Vào nhóm |
+| Ai upload | Chỉ người gửi | ✅ Người gửi + ai đã xong | ✅ Mọi người, ngay khi có chunk đầu |
+| Đơn vị chuyển tiếp | – | Cả file | ✅ Chunk 256 KiB trở lên |
+| Bắt đầu gửi tiếp khi nào | – | Nhận xong 100 % | ✅ Nhận xong chunk đầu tiên |
+| Phát hiện dữ liệu sai | Hash cả file (xxhash) | ✅ SHA-256 cả file | ✅ SHA-256 từng chunk + cả file |
+| Phải tải lại khi có dữ liệu sai | Cả file | Cả file | ✅ Một chunk |
+| Mã hoá đầu-cuối | Có | ✅ Có, mỗi lượt một khoá | ✅ Có, mỗi cặp máy một khoá |
 | Relay đọc được nội dung | Không | Không | Không |
 | Relay lưu file | Không | Không | Không |
-| Dữ liệu đi qua relay | Khi không đi thẳng được | ✅ Như A | 🔷 Chỉ khi không đi thẳng được |
-| Người chậm làm chậm cả nhóm | Có (gửi lần lượt) | Một phần: chiếm chỗ của nguồn | 🔷 Rất ít **[M6]** |
-| Người vào muộn | Gửi lại từ đầu | ✅ Nhận từ người đã xong | 🔷 Nhận từ nhiều người cùng lúc |
-| Một người thoát giữa chừng | Lượt đó hỏng | ✅ Giao lại cả file | 🔷 Chỉ mất chunk đang tải |
-| Người gửi phải ở lại tới khi | Từng lượt xong | Cả nhóm xong | 🔷 **Có 2 người nhận đủ** mà mọi máy chưa xong nối thẳng được tới |
-| Người nhận phải ở lại sau khi xong | Không | Có, tới khi cả nhóm xong | 🔷 Không, trừ khi là một trong 2 máy trực |
-| Gửi thư mục | ✅ Có | Không, chỉ 1 file | 🔷 Có, giữ nguyên cấu trúc |
-| Resume sau khi tắt chương trình | ✅ Có | Không | 🔷 Có, tải tiếp được cả từ người gửi khác |
+| Dữ liệu đi qua relay | Khi không đi thẳng được | ✅ Như A | ✅ Chỉ khi không đi thẳng được |
+| Người chậm làm chậm cả nhóm | Có (gửi lần lượt) | Một phần: chiếm chỗ của nguồn | ✅ Rất ít **[M6]** (mới có số của mô hình) |
+| Người vào muộn | Gửi lại từ đầu | ✅ Nhận từ người đã xong | ✅ Nhận từ nhiều người cùng lúc |
+| Một người thoát giữa chừng | Lượt đó hỏng | ✅ Giao lại cả file | ✅ Chỉ mất chunk đang tải |
+| Người gửi phải ở lại tới khi | Từng lượt xong | Cả nhóm xong | ✅ **Có 2 người nhận đủ** mà mọi máy chưa xong đang nối tới **[M11]** |
+| Người nhận phải ở lại sau khi xong | Không | Có, tới khi cả nhóm xong | ✅ Không, khi người gửi còn online. Người gửi đã thoát thì cần 2 máy khác ở lại (Ctrl+C luôn thoát được ngay) |
+| Gửi thư mục | ✅ Có | Không, chỉ 1 file | ✅ Có, giữ nguyên cấu trúc **[M11]** |
+| Resume sau khi tắt chương trình | ✅ Có | Không | ✅ Có, tải tiếp được cả từ người gửi khác **[M11]** |
 | Trình duyệt | ✅ Có | Không | Không |
 | Độ phức tạp | Đã ổn định | Trung bình | **Cao nhất** |
 
-croc gốc vẫn hơn ở hai dòng cuối (trình duyệt, độ ổn định), và là bản duy nhất trong ba bản đã hoàn thiện. Vì vậy cải tiến là **lệnh riêng** `croc group`, không thay `croc send`.
+croc gốc vẫn hơn ở hai dòng cuối (trình duyệt, độ ổn định), và là bản duy nhất trong ba bản đã được dùng rộng rãi. Vì vậy cải tiến là **lệnh riêng** `croc group`, không thay `croc send`.
 
 ---
 
@@ -91,25 +92,27 @@ Ngoài test, thay đổi trên phần lõi của croc gốc rất nhỏ: 95 dòn
 
 | # | Thay đổi | Trước (croc gốc) | Sau | Minh chứng |
 |---|---|---|---|---|
-| 1 | Một mã cho cả nhóm | Room chỉ có `first`, `second` (`src/tcp/tcp.go:56`); người thứ ba nhận `room full` (`:640`) | Origin giữ sẵn nhiều room, mỗi người một room: `acceptMembers` (`src/group/origin.go:367`) | **[M2]**: người thứ hai bị `relay admission rejected`. **[M4]**: 4 người cùng một mã |
-| 2 | Gửi tiếp | Nhận xong là thoát | `planTransfers` (`src/group/schedule.go:66`) giao người đã xong gửi tiếp | **[M4]**: dòng `Lượt #2: #1 m1 → #2 m4` |
+| 1 | Một mã cho cả nhóm | Room chỉ có `first`, `second` (`src/tcp/tcp.go:56`); người thứ ba nhận `room full` (`:640`) | Origin giữ sẵn nhiều room, mỗi người một room: `acceptMembers` (`src/group/origin.go`) | **[M2]**: người thứ hai bị `relay admission rejected`. **[M4]**: 4 người cùng một mã |
+| 2 | Gửi tiếp | Nhận xong là thoát | `planTransfers` (`src/group/schedule.go`) giao người đã xong gửi tiếp | **[M4]**: dòng `Lượt #2: #1 m1 → #2 m4` |
 | 3 | Người gửi upload ít hơn | N lượt | 3 lượt cho 10 người | **[M3]**: cột `origin_gui_luot` |
 | 4 | Biết ai nối thẳng được với ai | Bên nhận tự dò | Probe từng cặp, kiểm tra danh tính bằng HMAC (`src/group/probe.go`) | **[M4]**: dòng `Cụm LAN (theo probe)` |
-| 5 | Chống người chuyển tiếp gian lận | Không cần, vì chỉ có một nguồn | So với SHA-256 do origin gửi (`src/group/member.go:351`), cấm nguồn sai (`banSource`, `src/group/origin_assign.go:289`) | Test `TestGroupCorruptSourceIsBanned` |
+| 5 | Chống người chuyển tiếp gian lận | Không cần, vì chỉ có một nguồn | So với SHA-256 do origin gửi (`src/group/member.go`), cấm nguồn sai (`banSource`, `src/group/origin_assign.go`) | Test `TestGroupCorruptSourceIsBanned` |
 | 6 | Giới hạn upload theo **máy** | Theo từng phiên | `Options.UploadLimiter` (`src/croc/croc.go:170`) dùng chung cho nhiều phiên | Test `TestSharedUploadLimiterThrottlesCombinedUpload` |
 | 7 | Báo khi bên gửi đã sẵn sàng | Không có | `Options.OnRelayReady` (`src/croc/croc.go:164`) | `src/croc/relay_ready_test.go` |
 
-### 3.2 Thay đổi đề xuất (B → C)
+### 3.2 Thay đổi mới (B → C)
 
-| # | Vấn đề còn lại ở B | Bằng chứng có vấn đề | Đề xuất ở C | Bằng chứng đề xuất có tác dụng |
+| # | Vấn đề còn lại ở B | Bằng chứng có vấn đề | Cách làm ở C | Bằng chứng có tác dụng |
 |---|---|---|---|---|
-| 8 | Phải nhận xong mới được gửi tiếp, nên phần lớn máy ngồi chờ | `schedule` chỉ coi máy `statusDone` là nguồn (`src/group/origin_assign.go:60`). **[M4]**: trong 4,3 s đầu chỉ có 1 lượt chạy | Chuyển tiếp theo chunk | **[M5]**: 16,0 s → 4,3 s với 10 người, trong cùng mô hình |
-| 9 | Người gửi vẫn upload nhiều lần | **[M3]**: 3 lượt cho 10 người | Super-seeding: mỗi chunk rời người gửi khoảng một lần | **[M5]**: 1,00 lần |
-| 10 | Sai 1 byte phải tải lại cả file | `verifyFile` chỉ chạy khi đã nhận xong (`src/group/member.go:351`) | SHA-256 từng chunk | **[M6]** `evil`: 1–4 chunk bị loại, 10/10 người nhận đúng, người gửi chỉ upload 1,11–1,13 lần |
+| 8 | Phải nhận xong mới được gửi tiếp, nên phần lớn máy ngồi chờ | `schedule` chỉ coi máy `statusDone` là nguồn (`src/group/origin_assign.go`). **[M4]**: trong 4,3 s đầu chỉ có 1 lượt chạy | Chuyển tiếp theo chunk | **[M10]**: 18,3 s → 5,1 s với 10 người |
+| 9 | Người gửi vẫn upload nhiều lần | **[M3]**: 3 lượt cho 10 người | Super-seeding: mỗi chunk rời người gửi khoảng một lần (`src/swarm/seeder.go`) | **[M10]**: 1,00 lần ở cả 6 lần đo |
+| 10 | Sai 1 byte phải tải lại cả file | `verifyFile` chỉ chạy khi đã nhận xong (`src/group/member.go`) | SHA-256 từng chunk | **[M11]** mục 4: máy gian lận bị cấm, 4/4 máy còn lại nhận đúng, người gửi upload 1,05 lần. Test `TestSwarmCheaterIsBanned` |
 | 11 | Mỗi người chỉ tải từ một nguồn, nguồn chậm thì chịu | `mem.receiving` chỉ giữ một lượt (`src/group/member.go`) | Tải từ nhiều máy cùng lúc | **[M6]** `slow`: một máy chỉ tải được 1 MB/s, 9 máy kia vẫn xong sau 5,8 s |
-| 12 | Nguồn rớt thì lượt đó làm lại từ đầu | `onMemberGone` → `failAssignment` (`src/group/origin.go:570`) | Chỉ xin lại chunk đang dở | **[M6]** `churn`: 3 máy thoát giữa chừng, 7/7 máy còn lại nhận đúng |
-| 13 | Người gửi phải ở lại tới khi cả nhóm xong; thoát sớm thì mọi người hỏng theo | Member mất kênh với origin là dừng ngay: `mất kết nối với origin` (`src/group/member.go:246`) | Quy tắc **2 máy trực**: origin thoát khi có 2 người đủ file, người nhận khác xong thì về ngay ([thiết kế](03-ke-hoach.md#49-người-gửi-thoát-sớm)) | **[M6]** `rotate`: origin thoát sau 5,8–6,2 s, 7 người về ngay khi xong, một máy trực bị tắt đột ngột ở giây 10; máy chậm vẫn xong ở giây 18,9–19,0; 10/10 đúng |
-| 14 | Không gửi được thư mục | `NewOrigin` từ chối nếu không phải file thường (`src/group/origin.go:244`) | Coi cả thư mục là một dãy byte liền nhau rồi chia chunk ([thiết kế](03-ke-hoach.md#410-gửi-thư-mục)) | Chưa có số đo. croc gốc đã có sẵn phần liệt kê thư mục (`GetFilesInfo`, `src/croc/croc.go:1161`) và kiểm tra đường dẫn an toàn (`src/receivefs/path.go:230`) để dùng lại |
+| 12 | Nguồn rớt thì lượt đó làm lại từ đầu | `onMemberGone` → `failAssignment` (`src/group/origin.go`) | Chỉ xin lại chunk đang dở | Test `TestSwarmMemberCrashes`. **[M6]** `churn`: 3 máy thoát giữa chừng, 7/7 máy còn lại nhận đúng |
+| 13 | Người gửi phải ở lại tới khi cả nhóm xong; thoát sớm thì mọi người hỏng theo | Member mất kênh với origin là dừng ngay: `mất kết nối với origin` (`src/group/member.go`) | Quy tắc **2 máy trực**: origin thoát khi có 2 người đủ file, người nhận khác xong thì về ngay ([thiết kế](03-ke-hoach.md#49-người-gửi-thoát-sớm)) | **[M11]** mục 1 và 2: origin thoát khi 2/5 máy đủ, tắt đột ngột một máy giữ dữ liệu, cuối cùng 5/5 máy đúng. Test `TestLeaveAlwaysKeepsTwo`, `TestSwarmHoldersAskToLeave` |
+| 14 | Không gửi được thư mục | `NewOrigin` từ chối nếu không phải file thường (`src/group/origin.go`) | Coi cả thư mục là một dãy byte liền nhau rồi chia chunk ([thiết kế](03-ke-hoach.md#410-gửi-thư-mục)) | **[M11]** mục 5: thư mục 201 file, có thư mục rỗng và tên tiếng Việt; `diff -r` không thấy khác biệt ở cả 3 máy. Test `TestSwarmSendsFolder` |
+| 15 | Hai mạng LAN khác nhau: mỗi lượt qua relay là cả file | `planTransfers` giao từng lượt | Chỉ hai máy đại diện của mạng kia lấy chunk qua relay, rồi chia cho nhau | Test `TestSwarmTwoClusters`: cả 3 máy ở mạng kia chỉ lấy tổng cộng 1,0–1,5 lần cỡ file qua relay |
+| 16 | Tắt máy giữa chừng thì tải lại từ đầu | `RunMember` xoá thư mục tạm khi thoát | Giữ phần đã tải, mở lại theo mã nội dung | **[M11]** mục 3: đã có 58/77 chunk, chỉ tải 4,6 MiB còn thiếu, từ một người gửi khác |
 
 ### 3.3 Vì sao không chọn cách khác
 
@@ -134,27 +137,36 @@ Cùng điều kiện (20 MB, 4 MiB/s mỗi máy), so mô hình với croc thật
 
 Mô hình luôn **lạc quan hơn** vì bỏ qua bắt tay và mã hoá. Ở `p2p`, mỗi vòng croc thật tốn thêm khoảng 0,6–0,7 s.
 
-**Suy ra (ước lượng, chưa đo):** swarm chỉ bắt tay ở lúc đầu, nên bản croc thật có thể vào khoảng 4,5–5 s thay vì 4,3 s với 10 người. Phase 6 sẽ thay số này bằng số đo.
-
-**Cập nhật sau Phase 3:** code thật của phần truyền chunk, có mã hoá, mất 5,1–5,2 s với 10 người và 3,9 s với 4 người **[M9]**. Mọi máy nằm trong một tiến trình, chưa qua `croc group`.
+**So với bản thật:** với swarm, mô hình đoán 3,9 s (N = 4) và 4,3 s (N = 10); chương trình thật mất 4,1 s và 5,1 s **[M10]**. Chênh lệch 5–19 %, cùng mức với `p2p`. Riêng phần truyền chunk, chưa qua `croc group`, mất 3,9 s và 5,1–5,2 s **[M9]**.
 
 ---
 
 ## 5. Kết quả đầy đủ
 
-### Croc thật [M3]
+### Chương trình thật [M10]
 
-Trung bình 3 lần đo; mọi lần được tính đều đúng SHA-256 ở tất cả người nhận.
+Trung bình 3 lần đo, cùng một bản build; cả 30 lần đều đúng SHA-256 ở tất cả người nhận.
 
 | Cách | N = 4 | N = 10 | Người gửi upload (N = 4 / 10) |
 |---|---:|---:|---:|
-| croc gốc, lần lượt | 17,4 s | 43,6 s | 4 / 10 lần |
-| `group --mode seq` | 18,6 s | 47,2 s | 4 / 10 lần |
+| croc gốc, lần lượt | 17,5 s | 43,8 s | 4 / 10 lần |
+| `group --mode seq` | 18,6 s | 47,3 s | 4 / 10 lần |
 | `group --mode par` | 18,8 s | 47,7 s | 4 / 10 lần |
 | `group --mode p2p` | 13,5 s | 18,3 s | 2 / 3 lần |
+| `group --mode swarm` | **4,1 s** | **5,1 s** (4,9–5,3) | **1,00 / 1,00 lần** |
 
 - `croc group` ở `seq` chậm hơn croc gốc một chút, vì mỗi lượt có thêm bước giao việc. Croc gốc ở đây lại được **lợi**: script gõ mã ngay lập tức, còn người thật phải gửi 10 mã cho 10 người.
-- **Một lần đo `p2p` với 10 người bị hỏng**: một máy không vào được nhóm nên nhóm không bắt đầu. Lần đó được thay bằng lần đo bổ sung (cho mọi người vào cách nhau 0,3 s). Nguyên nhân là lỗi L1 trong [kế hoạch](03-ke-hoach.md#lỗi-có-sẵn-cần-sửa).
+- Lần đo đầu tiên **[M3]** có một nhóm 10 người không bắt đầu được vì lỗi L1. Sau khi sửa (`c8302f7a`), không lần nào trong 24 lần đo `croc group` gặp lại.
+
+### Không giới hạn tốc độ [M12]
+
+File 200 MB, 4 người, mọi máy trên một máy Linux 2 nhân, trung bình 3 lần:
+
+| `seq` | `par` | `p2p` | `swarm` |
+|---:|---:|---:|---:|
+| 4,2 s | **2,2 s** | 3,4 s | 2,7 s |
+
+Ở đây nút thắt là CPU, không phải mạng: mọi máy dùng chung 2 nhân, nên chia việc upload cho người nhận không có lợi. **`par` nhanh nhất**, swarm đứng thứ hai. Kết quả này không nói lên điều gì về nhiều laptop thật.
 
 ### Tình huống khó, chỉ trên mô hình [M6]
 
@@ -179,10 +191,10 @@ Trung bình 3 lần đo; mọi lần được tính đều đúng SHA-256 ở t�
 | Trường hợp | Vì sao | Nên dùng |
 |---|---|---|
 | Chỉ 1 người nhận | Không có ai để chia sẻ | `croc send` |
-| **Mọi máy chung một wifi, không giới hạn tốc độ** | Wifi là môi trường dùng chung: mỗi bản sao giữa hai máy đi máy → router → máy, tốn sóng hai lần, **bất kể ai gửi**. Tổng lượng dữ liệu trên sóng gần như không đổi. *(Lý thuyết, chưa đo; kiểm tra ở Phase 6.4)* | Swarm vẫn chạy đúng nhưng có thể không nhanh hơn |
+| **Mọi máy chung một wifi, không giới hạn tốc độ** | Wifi là môi trường dùng chung: mỗi bản sao giữa hai máy đi máy → router → máy, tốn sóng hai lần, **bất kể ai gửi**. Tổng lượng dữ liệu trên sóng gần như không đổi. *(Lý thuyết, chưa đo; cần nhiều laptop, việc 6.4)* | Swarm vẫn chạy đúng nhưng có thể không nhanh hơn |
 | Người nhận upload rất yếu | Tổng upload cả nhóm nhỏ | Relay phát lại (Phase 7.4) |
 | File rất nhỏ | Thời gian bắt tay lớn hơn thời gian truyền | Bất kỳ |
-| Các máy không nối thẳng được với nhau | Không có đường để chia sẻ | `p2p` qua relay |
+| Các máy không nối thẳng được với nhau | Không có đường để chia sẻ; mọi thứ qua relay | Swarm vẫn chạy (đã có test), nhưng không nhanh hơn `par` |
 
 **Có lợi rõ nhất khi:** các máy nối dây qua switch (mỗi cổng có băng thông riêng), hoặc người gửi có đường upload hẹp trong khi những người nhận ở cùng mạng nội bộ.
 
@@ -196,11 +208,14 @@ Khi demo trên wifi, dùng `--throttleUpload` để mô phỏng đường upload
 |---|---|---|---|
 | M1 | Room chỉ chứa hai kết nối | `src/tcp/tcp.go:56`, `:120`, `:640` | Đọc code |
 | M2 | Người thứ hai dùng cùng mã bị từ chối | [ket-qua-bo-sung.txt](minh-chung/ket-qua-bo-sung.txt), [log-trich.txt](minh-chung/log-trich.txt) | `bo-sung.sh` |
-| M3 | Thời gian croc gốc và `croc group` | [ket-qua-do.csv](minh-chung/ket-qua-do.csv), [ket-qua-bo-sung.txt](minh-chung/ket-qua-bo-sung.txt) | `bench.sh` |
+| M3 | Lần đo đầu, khi chưa có swarm | [ket-qua-do.csv](minh-chung/ket-qua-do.csv), [ket-qua-bo-sung.txt](minh-chung/ket-qua-bo-sung.txt) | `bench.sh` |
 | M4 | Log một lần chạy `p2p` thật | [log-trich.txt](minh-chung/log-trich.txt) | `bench.sh` |
 | M5 | Mô hình, trường hợp thường | [mohinh.csv](minh-chung/mohinh.csv) | `mo-hinh/chay-tat-ca.sh` |
 | M6 | Mô hình, tình huống khó | [mohinh-tinh-huong.csv](minh-chung/mohinh-tinh-huong.csv) | `mo-hinh/chay-tat-ca.sh` |
+| M10 | Năm cách gửi, chương trình thật, cùng một bản build | [ket-qua-do-swarm.csv](minh-chung/ket-qua-do-swarm.csv) | `bench.sh` |
+| M11 | Thoát sớm, tắt máy đột ngột, tải tiếp, gian lận, thư mục | [kich-ban-swarm.txt](minh-chung/kich-ban-swarm.txt) | `kich-ban-swarm.sh` |
+| M12 | Không giới hạn tốc độ | [khong-gioi-han.csv](minh-chung/khong-gioi-han.csv) | `khong-gioi-han.sh` |
 | M9 | Code thật `src/swarm`, có mã hoá, chưa ghép `croc group` | [swarm-code.csv](minh-chung/swarm-code.csv) | `$env:SWARM_PERF = "1"; go test -run TestPerf -v ./src/swarm` |
-| M7, M8 | Hai lỗi có sẵn L1, L2 | [log-trich.txt](minh-chung/log-trich.txt) | Xem [kế hoạch](03-ke-hoach.md#lỗi-có-sẵn-cần-sửa) |
+| M7, M8 | Hai lỗi có sẵn L1, L2 (đã sửa) | [log-trich.txt](minh-chung/log-trich.txt) | Xem [kế hoạch](03-ke-hoach.md#lỗi-có-sẵn-cần-sửa) |
 
 Điều kiện đo: ngày 2026-12-23, một máy ảo Linux 2 nhân CPU, relay và mọi máy là các tiến trình trên cùng máy đó. croc build với thẻ `croc_no_tailcat`. `--throttleUpload 4M`.

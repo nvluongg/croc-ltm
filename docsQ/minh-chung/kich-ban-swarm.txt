@@ -1,0 +1,32 @@
+
+== 1. Origin thoát sớm: 4 máy, máy 5 vào muộn 3 s, --leave-when-safe
+  origin thoát, mã 0; lúc đó 2 máy có file đúng
+  cuối cùng: 5/5 máy đúng
+    11:04:10  Người gửi sắp thoát và nhờ máy này giữ dữ liệu cho các máy chưa xong.
+    11:04:10  Người gửi sắp thoát và nhờ máy này giữ dữ liệu cho các máy chưa xong.
+    Origin upload 19.1 MiB (1.00 lần cỡ dữ liệu). Các thành viên upload 74.3 MiB.
+
+== 2. Như trên, rồi tắt đột ngột (kill -9) một máy đang giữ dữ liệu ngay sau khi origin thoát
+  origin thoát, tắt m2
+  máy 5 kết thúc với mã 0; 5/5 máy đúng
+
+== 3. Tải tiếp: tắt máy nhận giữa chừng, người khác gửi lại cùng nội dung bằng mã mới
+  1/1 máy đúng
+    11:04:36  [↻] Tìm thấy phần tải dở: đã có 58/77 chunk, chỉ tải phần còn thiếu.
+    11:04:37  [✓] Đã nhận đủ, SHA-256 khớp (0.3 s): 4.6 MiB từ origin, 0.0 MiB từ thành viên khác. Lưu tại tai-tiep/1/f20.bin
+
+== 4. Máy gian lận gửi chunk sai
+  4/5 máy có file đúng
+    11:04:38  [⛔] Cấm #1 m1: 2 máy khác nhau báo gửi chunk sai.
+    === Hoàn tất sau 4.4 s (chế độ swarm) ===
+    Origin upload 20.1 MiB (1.05 lần cỡ dữ liệu). Các thành viên upload 60.7 MiB.
+
+== 5. Gửi thư mục
+  m1: giống hệt bản gốc
+  m2: giống hệt bản gốc
+  m3: giống hệt bản gốc
+    11:04:43  Đã vào nhóm: bạn là thành viên #1. Thư mục: Bài tập (19.1 MiB), mã nội dung f8284dd754c58339…
+    11:04:43  Đã vào nhóm: bạn là thành viên #2. Thư mục: Bài tập (19.1 MiB), mã nội dung f8284dd754c58339…
+    11:04:43  Đã vào nhóm: bạn là thành viên #3. Thư mục: Bài tập (19.1 MiB), mã nội dung f8284dd754c58339…
+      Thư mục: Bài tập (201 file, 19.1 MiB)
+    === Hoàn tất sau 4.2 s (chế độ swarm) ===

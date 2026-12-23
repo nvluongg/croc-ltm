@@ -12,9 +12,9 @@
 | Cập nhật lần cuối | 2026-12-23 |
 | Nhánh làm việc | `feat/swarm` (mới có trên máy, chưa push) |
 | Commit nền | `88fe70a4` (croc 11.7.5 + `nvl-group`) |
-| Đã xong | Phase 0, 1, 2, 3 |
-| Lỗi có sẵn chưa sửa | L1, L2 ([xem](#lỗi-có-sẵn-cần-sửa)) |
-| **Tiếp theo** | **Lỗi L1, L2** ([xem](#lỗi-có-sẵn-cần-sửa)), rồi **Phase 4, việc 4.1** ([đi tới](#phase-4-ghép-vào-croc-group---mode-swarm)) |
+| Đã xong | Phase 0–5, và Phase 6 trừ việc 6.4 |
+| Lỗi có sẵn L1, L2 | Đã sửa (`c8302f7a`) |
+| **Tiếp theo** | **Việc 6.4: thử trên Windows và nhiều laptop** ([cách làm](#64-việc-tiếp-theo-thử-trên-windows-và-nhiều-laptop)) |
 | Đang chờ quyết định | Các mục ở [phần 8](#8-việc-cần-bạn-và-nhóm-chốt) |
 
 ### Bảng tiến độ
@@ -27,28 +27,28 @@ Ký hiệu: ✅ xong · 🔄 đang làm · ⬜ chưa làm · ⏸️ tạm hoãn
 | 1 | Manifest, bitfield, lưu chunk | 0 | ✅ | `07945ae9`, `005bc1da`, `16cd5cb9` |
 | 2 | Chọn chunk và super-seeding | 1 | ✅ | `cb164568` |
 | 3 | Kết nối mã hoá giữa các máy | 1 | ✅ | `f629c33b`, `a530f664` |
-| L | Sửa lỗi có sẵn L1, L2 | 0 | ⬜ | |
-| 4 | Ghép vào `croc group --mode swarm` | 1, 2, 3, L | ⬜ | |
-| 5 | Xử lý lỗi, thoát sớm, tải tiếp | 4 | ⬜ | |
-| 6 | Log, report, đo đạc, thử trên nhiều laptop | 5 | ⬜ | |
+| L | Sửa lỗi có sẵn L1, L2 | 0 | ✅ | `c8302f7a` |
+| 4 | Ghép vào `croc group --mode swarm` | 1, 2, 3, L | ✅ | `7ad0aa6e`, `d2b95bf8`, `cef5ac09` |
+| 5 | Xử lý lỗi, thoát sớm, tải tiếp | 4 | ✅ | `7ad0aa6e`, `d2b95bf8`, `cef5ac09` |
+| 6 | Log, report, đo đạc, thử trên nhiều laptop | 5 | 🔄 còn 6.4 | `795619f8` |
 | 7 | Tuỳ chọn: qua Internet, relay phát lại | 6 | ⏸️ | |
 
-Từ Phase 4 bắt đầu sửa `src/group`, nên cần báo thành viên kia trước.
+**Báo thành viên kia:** `src/group` đã bị sửa (L1, L2, và các điểm nối của swarm). `protocolVersion` tăng từ 1 lên 2, nên bản build cũ và mới **không vào chung một nhóm được**.
 
 ### Lỗi có sẵn cần sửa
 
-Phát hiện ngày 2026-12-23 khi đo `croc group`; bằng chứng ở [log-trich.txt](minh-chung/log-trich.txt). Hai việc này độc lập với swarm, nên thành viên kia có thể nhận. **Cần xong trước Phase 4**, vì swarm dùng lại cả hai phần.
+Đã sửa cả hai ở `c8302f7a`. Phát hiện ngày 2026-12-23 khi đo `croc group`; bằng chứng ở [log-trich.txt](minh-chung/log-trich.txt).
 
-- [ ] **L1. Thành viên thoát hẳn khi relay ngắt kết nối tạm thời.** Trong một lần đo, 10 máy vào cùng lúc thì một máy báo `connection reset by peer` rồi thoát; origin chờ đủ 10 người nên cả nhóm không bắt đầu.
+- [x] **L1. Thành viên thoát hẳn khi relay ngắt kết nối tạm thời.** Trong một lần đo, 10 máy vào cùng lúc thì một máy báo `connection reset by peer` rồi thoát; origin chờ đủ 10 người nên cả nhóm không bắt đầu.
   - *Ở đâu:* `joinControl` (`src/group/control.go:270`) trả lỗi thường, `joinWithRetry` (`src/group/member.go:165`) coi mọi lỗi lạ là lỗi chết.
-  - *Nguyên nhân khả dĩ (chưa xác nhận):* relay chỉ cho 32 lượt bắt tay dở dang mỗi IP và đóng thẳng kết nối khi vượt (`src/tcp/tcp.go:296`). Dễ gặp khi nhiều máy sau một NAT cùng dùng relay công cộng.
+  - *Nguyên nhân (đã xác nhận bằng cách tái hiện: 40 máy vào cùng lúc, 7 máy bị ngắt):* relay chỉ cho 32 lượt bắt tay dở dang mỗi IP và đóng thẳng kết nối khi vượt (`src/tcp/tcp.go:296`). Dễ gặp khi nhiều máy sau một NAT cùng dùng relay công cộng.
   - *Cách sửa:* thêm `errRelayTemporary` cho lỗi mạng khi nối relay; `joinWithRetry` thử lại tối đa 5 lần, chờ ngẫu nhiên 1–3 s. Vẫn dừng ngay khi sai mã hoặc sai mật khẩu relay.
-  - *Test:* listener giả đóng kết nối hai lần đầu, lần ba cho qua.
-- [ ] **L2. Probe báo "không nối được" dù nối được.** Mọi tiến trình ở cùng một máy mà mỗi lần chạy vẫn có tới 21 probe hỏng.
+  - *Test:* `TestJoinRetriesWhenRelayInterrupts`, `TestJoinGivesUp`, `TestManyMembersJoinAtOnce`.
+- [x] **L2. Probe báo "không nối được" dù nối được.** Mọi tiến trình ở cùng một máy mà mỗi lần chạy vẫn có tới 21 probe hỏng.
   - *Nguyên nhân:* origin nhờ máy cũ thử nối máy mới (`startProbes`, `src/group/origin_probe.go:99`) ngay sau khi gửi `group-welcome`. Máy mới chưa xử lý xong welcome thì chưa có khoá probe, nên đóng kết nối không trả lời (`answer`, `src/group/probe.go:153`).
   - *Hậu quả:* cặp máy đó bị coi là không đi thẳng được, có thể phải qua relay.
   - *Cách sửa:* chỉ gửi probe "máy cũ → máy mới" **sau khi** nhận kết quả probe đầu tiên của máy mới (trong `onProbeResult`), vì lúc đó chắc chắn nó đã có khoá.
-  - *Test:* 10 member trên một máy, không có probe nào hỏng, chạy 5 lần.
+  - *Test:* `TestProbeNeverFailsOnOneMachine` (code cũ: 28 probe hỏng, code mới: 0).
 
 ### Nhật ký
 
@@ -56,6 +56,7 @@ Mỗi phiên thêm **một dòng ở trên cùng**.
 
 | Ngày | Ai | Đã làm | Dừng ở đâu, lưu ý |
 |---|---|---|---|
+| 2026-12-23 | Claude | **Sửa L1, L2. Xong Phase 4, 5 và 6 (trừ 6.4)**: chạy được `croc group send --mode swarm`, gửi thư mục, thoát sớm, tải tiếp, qua relay giữa hai mạng; đo năm cách gửi bằng chương trình thật | Còn việc 6.4, cần người làm vì phải có nhiều máy. **Chưa chạy trên Windows lần nào** (mới biên dịch thử). Chưa push |
 | 2026-12-23 | Claude | **Xong Phase 2 và 3**: chọn chunk, super-seeding, kết nối mã hoá, `Node`. Tổng 64 test, chạy lặp 8 lần với `-race` | Chưa có lệnh để chạy tay; Phase 4 mới ghép vào `croc group`. Chưa chạy test trên Windows |
 | 2026-12-23 | Claude | **Xong Phase 1**: `src/swarm` (manifest, bitfield, lưu chunk, thư mục, tải tiếp), 26 test, chạy với `-race` trên Linux | Chưa chạy test trên Windows: `go test ./src/swarm`. Khác thiết kế ban đầu ở 4 điểm, xem đầu Phase 1 |
 | 2026-12-23 | Claude | Chốt quy tắc **2 máy trực** (4.9), đưa tải tiếp (4.11) từ Phase 7 lên Phase 5; thử trên mô hình (`rotate`) | Chưa viết code |
@@ -159,7 +160,7 @@ Quyết định **chunk nào, lấy từ ai** do **chính người nhận** đư
 | 2 GiB | 256 KiB | 8192 |
 | 10 GiB | 2 MiB | 5120 |
 
-Manifest đi từ origin tới từng người qua kênh đã mã hoá, nên người chuyển tiếp không sửa được. Manifest còn chứa danh sách file (mục 4.10); thư mục nhiều file có thể làm nó vượt 1 MiB, nên origin gửi thành **nhiều phần** ≤ 512 KiB, kèm SHA-256 của cả manifest để ghép xong thì kiểm tra.
+Manifest đi từ origin tới từng người qua kênh đã mã hoá, nên người chuyển tiếp không sửa được. Manifest còn chứa danh sách file (mục 4.10); thư mục nhiều file có thể làm nó vượt 1 MiB, nên origin gửi thành **nhiều phần** ≤ 512 KiB, kèm SHA-256 của cả manifest để ghép xong thì kiểm tra. (Bản đã làm: mỗi phần 256 KiB.)
 
 ### 4.4 Khoá giữa hai máy
 
@@ -208,6 +209,7 @@ Nếu origin nói thật là "tôi có đủ mọi chunk", ai cũng xin origin v
 - Origin chỉ **hé lộ** (gửi `HAVE`) cho mỗi người tối đa 4 chunk mà chưa ai có.
 - Người đó tải xong và báo `HAVE` thì origin hé lộ chunk tiếp theo.
 - Chunk đã hé lộ mà người giữ nó rớt mạng, và không còn ai có, thì hé lộ lại cho người khác.
+- "Chưa ai có" được tính **riêng cho từng cụm mạng**. Nếu không, khi cụm B đã đủ thì origin tưởng chunk nào cũng có người giữ và bỏ đói cụm A (test hai cụm: 14,5 s → khoảng 2 s sau khi sửa).
 - Máy nào kẹt (2 s không có gì để xin) thì gửi `NEED`, và được hé lộ cả chunk đã có người khác giữ.
 
 ### 4.8 Khi có lỗi
@@ -217,7 +219,9 @@ Nếu origin nói thật là "tôi có đủ mọi chunk", ai cũng xin origin v
 | Chunk sai SHA-256 | Người nhận bỏ chunk, tự ngắt máy đó, báo origin. Origin cấm cả nhóm khi có **từ 2 người** báo (tránh một người vu oan) |
 | Máy rớt | Kênh điều khiển phát hiện sau tối đa 15 s; kết nối chunk đứt thì biết ngay, chuyển sang máy khác |
 | Vào muộn | Origin gửi manifest và danh sách máy; báo cho các máy cũ |
-| Không nối thẳng được với ai | Dùng lại cách `p2p`: nhận cả file qua relay từ một người đã xong |
+| Không nối thẳng được với origin | Mỗi cụm mạng khác có hai máy đại diện gặp origin trong một room riêng trên relay, chạy cùng giao thức ở 4.5; các máy còn lại lấy chunk từ hai máy đó |
+| Probe đi được nhưng firewall chặn cổng swarm | Sau 8 s không nối được với ai thì cũng gặp origin qua relay |
+| Không có thêm chunk nào trong 90 s | Origin coi máy đó là hỏng, để cả nhóm không chờ mãi |
 | Xong | Kiểm tra SHA-256 từng file. Được thoát theo quy tắc ở mục 4.9 |
 
 ### 4.9 Người gửi thoát sớm
@@ -230,12 +234,12 @@ Nếu origin nói thật là "tôi có đủ mọi chunk", ai cũng xin origin v
 |---|---|
 | Người nhận đã xong, **người gửi còn online** | **Ngay lập tức.** Người gửi có đủ file nên chịu trách nhiệm |
 | Người gửi | Khi có 2 máy trực. Nếu mọi người nhận xong đều đã về thì người gửi ở lại, như croc gốc |
-| Người nhận đã xong, người gửi đã thoát | Ngay, nếu không phải một trong 2 máy trực. Máy trực được về khi có máy khác nhận trực thay, hoặc khi cả nhóm xong |
-| Bất kỳ ai, muốn thoát ngay | **Luôn được**: nhấn Ctrl+C lần thứ hai. Chương trình chỉ cảnh báo, không giữ người dùng |
+| Người nhận đã xong, người gửi đã thoát | Nhấn **Enter** để xin về: được về khi **hai máy đủ dữ liệu khác** nhận lời ở lại, hoặc khi mọi máy đang nối đều đủ |
+| Bất kỳ ai, muốn thoát ngay | **Luôn được**: Ctrl+C, một lần. Chương trình không hỏi ai |
 
 **Người gửi bàn giao:**
 ```
-origin → mọi member : group-swarm-handover {danh sách máy còn lại, ai đủ file, 2 máy trực}
+origin → mọi member : group-swarm-handover {các máy được nhờ giữ dữ liệu}
 member → origin     : group-swarm-handover-ok
 origin              : đợi đủ trả lời (tối đa 10 s), in tổng kết tới lúc đó, thoát
 ```
@@ -245,18 +249,18 @@ origin              : đợi đủ trả lời (tối đa 10 s), in tổng kết
 máy trực muốn về → máy đủ file khác : ASK_STAY
 máy kia                             : STAY_OK (từ giờ nó là máy trực) hoặc STAY_NO
 ```
-- Chưa nhận được `STAY_OK` thì chưa được tính là bàn giao xong.
-- Máy đang tự xin về thì trả lời `STAY_NO`. Nếu hai máy cùng xin về một lúc, máy có ID nhỏ hơn được ưu tiên về trước. Nhờ vậy không xảy ra cảnh cả hai cùng tưởng máy kia ở lại.
-- Máy vừa nhận đủ file tự báo mình sẵn sàng trực thay.
-
-**Màn hình của máy trực:** `Bạn đã có đủ file. Đang giúp 1 máy nữa, còn khoảng 13 giây. Ctrl+C để xin về.` Thời gian còn lại tính từ số chunk còn thiếu và tốc độ hiện tại.
+**Luật đã làm** (`src/group/swarm_leave.go`), đơn giản hơn thiết kế ban đầu: không có danh sách "máy trực" phải giữ đồng bộ. Máy nào muốn về cũng phải được **hai** máy đủ dữ liệu khác trả lời `STAY_OK`. Máy đã trả lời, đến lượt nó muốn về, cũng phải hỏi như vậy. Nhờ thế lúc nào cũng còn ít nhất hai máy.
+- Hai máy cùng xin về một lúc: máy có ID nhỏ hơn được về trước.
+- Máy vừa hứa ở lại trong lúc chính nó đang xin về thì phải hỏi lại từ đầu.
+- `TestLeaveAlwaysKeepsTwo` cho 2–6 máy cùng xin về 300 lượt: lần nào cũng còn đúng hai máy.
 
 **Khi mọi thứ vẫn hỏng** (cả hai máy trực cùng tắt): máy chưa xong đợi 60 s không có chunk mới thì dừng, **giữ lại phần đã tải** và hướng dẫn tải tiếp (mục 4.11).
 
 **Các điểm khác:**
 - Khoá từng cặp và manifest đã nằm ở các member từ đầu, nên người gửi thoát rồi họ vẫn trao đổi như cũ. Member mất kênh điều khiển thì không dừng như hiện nay.
 - **Không nhận thêm người mới** sau khi người gửi thoát: người vào muộn không có cách nào biết member còn lại có tráo file hay không.
-- Người gửi: cờ `--leave-when-safe` thì tự thoát khi đủ điều kiện. Không có cờ thì màn hình in `Có thể thoát an toàn: nhấn Enter`.
+- Người gửi: cờ `--leave-when-safe` thì tự thoát khi đủ điều kiện. Không có cờ thì màn hình in `Có thể thoát an toàn, nhấn Enter`.
+- Người nhận: cờ `--leave-when-done` thì tự xin về ngay khi nhận xong.
 
 ### 4.10 Gửi thư mục
 
@@ -269,7 +273,7 @@ chunk:   [    0    ][    1    ][    2    ][    3     ]     một chunk có thể
 
 - Manifest có `Files []FileEntry`; gửi một file chỉ là trường hợp danh sách có một phần tử.
 - Mọi phần khác (chọn chunk, kết nối, super-seeding) chỉ biết chunk, **không phải sửa gì**. Đó là lý do làm ngay ở Phase 1; thêm sau sẽ phải viết lại `store.go`.
-- Liệt kê file: dùng lại `croc.GetFilesInfo`.
+- Liệt kê file: `swarmSource` (`src/group/swarm_common.go`), duyệt bằng `filepath.WalkDir`.
 - Phía nhận: mọi đường dẫn từ mạng phải qua `receivefs.ValidateEntries` và chỉ ghi qua `receivefs.Root`, để không ai ghi được file ra ngoài thư mục nhận (`../`, đường dẫn tuyệt đối, tên thiết bị của Windows như `CON`).
 - Giữ thư mục rỗng. Liên kết tượng trưng (symlink) thì bỏ qua và báo số lượng.
 - Giới hạn 10.000 file mỗi lần gửi. Nhiều hơn thì báo người gửi nén lại trước.
@@ -380,90 +384,93 @@ n.Close()                               // rồi mới đóng Store
 
 ---
 
-### Phase 4: ghép vào `croc group --mode swarm`
+### Phase 4: ghép vào `croc group --mode swarm` ✅
 
-**Mục tiêu:** chạy được từ dòng lệnh, trường hợp mọi thứ suôn sẻ, trong LAN.
-**File mới:** `src/group/swarm_origin.go`, `swarm_member.go`, `swarm_test.go`.
-**File sửa (ít nhất có thể):**
-
-| File | Sửa gì |
-|---|---|
-| `src/message/message.go` | Thêm các loại tin bên dưới |
-| `src/group/protocol.go` | Struct của các tin; tăng `protocolVersion` lên 2 |
-| `src/group/schedule.go` | Hằng `modeSwarm` |
-| `src/group/origin.go` | `NewOrigin` nhận mode mới, và nhận thư mục khi mode là `swarm`; `maybeStart` gọi `startSwarm`; `onMemberMessage` thêm các `case`; `allFinished` tính trạng thái mới |
-| `src/group/member.go` | `loop` thêm `case`; mở cổng bằng `swarm.Listen()` trước khi gửi hello |
-| `src/cli/group.go` | Mô tả của cờ `--mode` |
-| `scripts/group/firewall.ps1` | Mở thêm 9050–9059 |
-| `scripts/group/thu-1-may.ps1` | Thêm `"swarm"` vào `ValidateSet` của `$Mode` (dòng 31) |
-
-- [ ] **4.1 Tin nhắn**
-
-  | Tin | Hướng | Nội dung |
-  |---|---|---|
-  | `group-hello` (thêm trường) | member → origin | `swarmPort` |
-  | `group-swarm-manifest` | origin → member | một phần manifest (thứ tự, tổng số phần) |
-  | `group-swarm-start` | origin → member | SHA-256 của manifest, danh sách máy kèm khoá cặp |
-  | `group-swarm-peers` | origin → member | danh sách máy mới nhất |
-  | `group-swarm-progress` | member → origin | số chunk đã có; mỗi giây một lần |
-  | `group-swarm-bad` | member → origin | máy nào gửi sai chunk nào |
-  | `group-swarm-done` | member → origin | SHA-256, số byte nhận từ từng máy |
-
-- [ ] **4.2 Origin:** tạo manifest **trong lúc** chờ người vào; `startSwarm` gửi start cho mọi người và chạy `Node` với `Seed: true`.
-- [ ] **4.3 Member:** nhận start, tạo `Store` trong `.croc-group`, chạy `Node`, xong thì `Finish` và báo done, vẫn phục vụ tới khi nhận `group-finished` (quy tắc thoát sớm làm ở Phase 5).
-- [ ] **4.4 CLI, `firewall.ps1`, `thu-1-may.ps1`.**
-- [ ] **4.5 Thư mục:** `croc group send --mode swarm <thư mục>`; các chế độ khác báo lỗi rõ ràng như hiện nay.
-- [ ] **4.6 Test:** thêm vào kiểu `group_test.go`: 3 member chế độ `swarm`; có ít nhất một chunk lấy từ member khác; không lộ bí mật ra màn hình và log (mở rộng `TestGroupNoSecretsOnScreen`).
-
-**Dễ sai:**
-- `onDone` hiện tại gắn với `AssignmentID`; swarm không có lượt nên cần hàm riêng `onSwarmDone`.
-- Mọi trạng thái của origin chỉ được sửa trong vòng lặp sự kiện. `Node` chạy goroutine riêng thì phải dùng `o.emit(...)`.
-- Hạn chót: không tính theo lượt nữa. Báo hỏng khi một máy **không có thêm chunk nào trong 60 s**.
-
-**Xong khi:** lệnh sau chạy đúng trên một máy và cả 3 file khớp SHA-256:
+**Cách dùng:**
 ```powershell
-.\scripts\group\thu-1-may.ps1 -Members 3 -SizeMB 20 -Throttle 4M -Mode swarm
+.\croc-nvl.exe group send --mode swarm --expect 3 .\phim.mp4        # hoặc một thư mục
+.\croc-nvl.exe group join --out .\nhan                              # máy nhận, như các chế độ khác
 ```
-**Commit:** `feat(group): add swarm mode`
+
+| File mới | Nội dung |
+|---|---|
+| `src/group/swarm_origin.go` | Gửi manifest, danh sách máy và khoá cặp; theo dõi tiến độ; cấm máy gian lận; chọn cặp đi qua relay |
+| `src/group/swarm_member.go` | Nhận manifest, mở lại phần tải dở, chạy `Node`, lưu file |
+| `src/group/swarm_leave.go` | Ai được thoát và lúc nào (mục 4.9) |
+| `src/group/swarm_common.go` | Liệt kê thư mục, hẹn gặp qua relay, ghép manifest |
+| `src/group/swarm_test.go` | Test cả nhóm chạy thật trong một tiến trình (`swarmLab`) |
+
+- [x] 4.1 Tin nhắn: `group-hello` thêm `swarmPort`; `group-swarm-manifest`, `-peers`, `-progress`, `-bad`, `-done`, `-failed`, `-handover`, `-handover-ok`. Không có `-start`: danh sách máy đầu tiên chính là lệnh bắt đầu.
+- [x] 4.2 Origin. Manifest được tạo trong `NewOrigin`, trước khi in mã nhóm, giống cách tính SHA-256 của các chế độ khác.
+- [x] 4.3 Member
+- [x] 4.4 CLI, `firewall.ps1` (thêm cổng 9050–9059), `thu-1-may.ps1 -Mode swarm`
+- [x] 4.5 Thư mục
+- [x] 4.6 Test, gồm cả `TestGroupNoSecretsOnScreen` (thêm khoá gốc và khoá từng cặp)
+
+**Cần nhớ:**
+- File trùng tên trong thư mục nhận sẽ **bị ghi đè**, như các chế độ khác của `croc group`; swarm có in cảnh báo trước.
+- Mọi trạng thái của origin chỉ được sửa trong vòng lặp sự kiện (`o.emit`).
 
 ---
 
-### Phase 5: xử lý lỗi
+### Phase 5: xử lý lỗi ✅
 
-- [ ] **5.1 Gian lận:** `--corrupt-forward` ở chế độ swarm sửa 1 bit khi phục vụ chunk. Người nhận ngắt ngay; origin cấm khi có từ 2 người báo.
-- [ ] **5.2 Rớt giữa chừng** (tầng `src/swarm` đã xử lý và có test; còn phần `croc group`)**:** tắt một member khi đang chạy; những người khác vẫn xong.
-- [ ] **5.3 Vào muộn** (như trên)**:** member vào sau khi đã bắt đầu vẫn nhận đủ, origin không gửi lại chunk đã có người giữ.
-- [ ] **5.4 Không nối thẳng được:** member không tới được ai thì chờ một người xong rồi nhận kiểu `p2p` qua relay (dùng `planTransfers` sẵn có).
-- [ ] **5.5 Endgame:** còn ≤ 8 chunk thì xin từ hai máy, chunk nào tới trước thì lấy.
-- [ ] **5.6 Member không dừng khi mất origin:** ở chế độ swarm, `loop` mất kênh điều khiển thì chuyển sang tự hoàn tất (mục 4.9).
-- [ ] **5.7 Origin thoát khi có 2 máy trực:** điều kiện an toàn, tin `group-swarm-handover` và `-ok`, cờ `--leave-when-safe`, dòng nhắc nhấn Enter. *Test:* một máy chậm, origin thoát khi có 2 người xong, mọi file đúng; chưa đủ 2 thì origin **không** được coi là an toàn.
-- [ ] **5.8 Người nhận thoát sớm:** hàm thuần `CanLeave(self, full, unfinished, reach, originOnline) bool`; khung `ASK_STAY`, `STAY_OK`, `STAY_NO`; Ctrl+C lần 1 là xin về, lần 2 là thoát ngay. *Test:* hai máy trực cùng xin về một lúc thì vẫn còn đủ người trực; tắt đột ngột một máy trực thì máy chậm vẫn xong.
-- [ ] **5.9 Tải tiếp:** `croc group join` nhận ra phần tải dở theo mã manifest. Phải bỏ `defer os.RemoveAll(...)` trong `RunMember` (`src/group/member.go`) khi file chưa đủ, vì hiện nay thư mục tạm luôn bị xoá lúc thoát. *Test:* dừng ở khoảng 50 %, chạy lại từ một người gửi **khác**, chỉ tải phần thiếu.
+- [x] 5.1 Gian lận: `TestSwarmCheaterIsBanned`. Máy bị cấm **không** nhận tiếp được dữ liệu.
+- [x] 5.2 Rớt giữa chừng: `TestSwarmMemberCrashes`
+- [x] 5.3 Vào muộn: `TestSwarmLateJoin`
+- [x] 5.4 Không nối thẳng được: `TestSwarmTwoClusters`, `TestSwarmPortBlockedUsesRelay`. Làm theo cách của 7.2 (chunk qua relay) thay vì quay về `p2p`, vì đơn giản hơn và chỉ tốn khoảng một lần cỡ file cho mỗi cụm.
+- [x] 5.5 Endgame: chunk nào chờ quá 3 s thì xin thêm từ máy khác (`TestEndgameAvoidsSlowPeer`)
+- [x] 5.6 Member không dừng khi mất origin: `TestSwarmOriginCrashes`
+- [x] 5.7 Origin thoát khi an toàn: `TestSwarmOriginLeavesWhenSafe`, `TestSafeHolders`
+- [x] 5.8 Người nhận thoát sớm: `TestSwarmHoldersAskToLeave`, `TestLeaveAlwaysKeepsTwo`, `TestSwarmHolderCrashesAfterHandover`
+- [x] 5.9 Tải tiếp: `TestSwarmResumesFromAnotherSender`
 
-Mỗi việc có một test tự động. Hook `probeBlocked` có sẵn giúp giả lập hai mạng khác nhau trên một máy.
+**Lỗi tự tìm ra khi viết test (đã sửa):** cụm mạng thứ hai làm cụm thứ nhất bị bỏ đói; máy chỉ nối được với origin và vào muộn thì chờ mãi vì không gửi `NEED`; member treo khi nhấn Ctrl+C.
 
-**Xong khi:** `go test -race ./src/group ./src/swarm` qua 3 lần liên tiếp. **Commit:** mỗi việc một commit `feat(group): ...` hoặc `fix(group): ...`
+Các test này qua 3 lần liên tiếp với `-race`.
 
 ---
 
 ### Phase 6: log, report và đo đạc
 
-- [ ] **6.1 Log:** `swarm_started`, `swarm_member_done` (byte nhận từ origin, từ member), `swarm_bad_chunk`, `swarm_finished` (byte origin gửi **thật**, kể cả phần bị bỏ).
-- [ ] **6.2 Report:** `croc group report` hiện được cả bốn chế độ trên cùng bảng.
-- [ ] **6.3 Đo một máy:** thêm `swarm` vào [bench.sh](minh-chung/bench.sh); N = 4 và 10, mỗi cấu hình 3 lần.
-- [ ] **6.4 Đo nhiều laptop:** theo cách của [THU_NHOM.md](../docs/THU_NHOM.md); 3–5 máy, có và không có giới hạn tốc độ, cả wifi lẫn dây.
-- [ ] **6.5 Cập nhật [02-so-sanh.md](02-so-sanh.md):** thay số của mô hình bằng số đo thật.
+- [x] 6.1 Log: `swarm_member_done`, `swarm_bad_chunk`, `swarm_handover`; `group_finished` có thêm `originBytes`, `memberBytes`.
+- [x] 6.2 `croc group report` hiện cả bốn chế độ trên cùng bảng.
+- [x] 6.3 Đo một máy: [ket-qua-do-swarm.csv](minh-chung/ket-qua-do-swarm.csv), [kich-ban-swarm.txt](minh-chung/kich-ban-swarm.txt), [khong-gioi-han.csv](minh-chung/khong-gioi-han.csv).
+- [ ] **6.4 Thử trên Windows và nhiều laptop** (bên dưới)
+- [x] 6.5 Cập nhật [02-so-sanh.md](02-so-sanh.md) bằng số đo một máy. Có số nhiều laptop thì thêm một bảng riêng, **không** thay bảng cũ, vì điều kiện khác nhau.
 
-**Xong khi:** có bảng bốn chế độ với số đo thật. Swarm không nhanh hơn ở trường hợp nào thì ghi rõ trường hợp đó.
+#### 6.4 Việc tiếp theo: thử trên Windows và nhiều laptop
+
+**Bước 1, một máy Windows (khoảng 10 phút):**
+```powershell
+go test ./src/swarm ./src/group                 # test chưa từng chạy trên Windows
+go build -o croc-nvl.exe .
+.\scripts\group\thu-1-may.ps1 -Members 4 -SizeMB 20 -Throttle 4M -Mode swarm
+```
+Mong đợi: 4 dòng `KHOP`, tổng khoảng 4–5 s. Test nào hỏng thì chép nguyên phần `--- FAIL` cho phiên sau.
+
+**Bước 2, trên mỗi laptop:** chép `croc-nvl.exe` mới (bản cũ không vào chung nhóm được), rồi chạy lại `scripts\group\firewall.ps1` bằng quyền Administrator để mở cổng 9050–9059.
+
+**Bước 3, đo với 3–5 laptop:** cách dựng relay và vào nhóm theo [THU_NHOM.md](../docs/THU_NHOM.md). Mỗi dòng chạy 3 lần cho **cả** `p2p` và `swarm`:
+
+| Lần | Mạng | Lệnh thêm của người gửi | Để trả lời |
+|---|---|---|---|
+| a | Wifi chung | `--throttleUpload 2M` | Khi upload là nút thắt, swarm có nhanh hơn không? |
+| b | Wifi chung | (không giới hạn) | Wifi dùng chung có làm mất lợi thế không? |
+| c | Dây qua switch, nếu có | (không giới hạn) | Trường hợp lý thuyết có lợi nhất |
+| d | Wifi chung | `--leave-when-safe`, một máy vào muộn | Origin thoát rồi máy muộn vẫn xong |
+| e | Hai mạng khác nhau, nếu có | | Đi qua relay |
+
+**Bước 4:** `.\croc-nvl.exe group report --md logs`, dán bảng vào [02-so-sanh.md](02-so-sanh.md) mục 5, ghi rõ số máy và loại mạng. Swarm không nhanh hơn ở trường hợp nào thì ghi rõ trường hợp đó.
 
 ---
 
 ### Phase 7: tuỳ chọn
 
-Chỉ làm khi Phase 6 đã xong. Mỗi mục độc lập với nhau.
+Chỉ làm khi việc 6.4 đã xong, vì kết quả đo mới cho biết mục nào đáng làm. Mỗi mục độc lập với nhau.
 
 - [x] 7.1 Tải tiếp sau khi tắt máy: đã chuyển thành việc 1.5 và 5.9.
-- [ ] 7.2 **Chunk qua relay:** cặp máy không nối thẳng được mở một room riêng trên relay và chạy cùng giao thức ở mục 4.5.
+- [x] 7.2 Chunk qua relay: đã làm trong việc 5.4.
 - [ ] 7.3 **Chunk qua Internet:** đường Tailcat sẵn có của croc.
 - [ ] 7.4 **Relay phát lại 1→N** (ý tưởng trong tài liệu đề xuất ban đầu), cho trường hợp người nhận upload yếu.
 - [ ] 7.5 **Nhận người mới sau khi origin đã thoát:** cần cách để người vào muộn kiểm tra manifest, ví dụ origin ký manifest và hai bên so mã xác nhận.
@@ -490,13 +497,13 @@ Trước khi mở Pull Request, `AGENTS.md` của repo yêu cầu chạy `go fix
 
 | Rủi ro | Khả năng | Cách giảm |
 |---|---|---|
+| Có lỗi chỉ xảy ra trên Windows | Trung bình, vì chưa chạy lần nào | Bước 1 của việc 6.4 |
 | Swarm không nhanh hơn trên wifi chung | **Cao** nếu không giới hạn tốc độ | Đây là giới hạn vật lý, giải thích ở [02-so-sanh.md, mục 6](02-so-sanh.md#6-khi-nào-swarm-không-giúp-ích). Đo có giới hạn upload và ghi rõ điều kiện |
 | Goroutine bị treo hoặc rò rỉ | Trung bình | `-race`; test đếm goroutine sau khi đóng; mọi lần chờ đều nghe `ctx` |
-| Firewall Windows chặn cổng mới | Trung bình | Cập nhật `firewall.ps1`; không nối được thì quay về `p2p` |
+| Firewall Windows chặn cổng mới | Trung bình | Đã cập nhật `firewall.ps1`; không nối được thì tự đi qua relay sau 8 s |
 | Xung đột với người làm nhánh khác | Trung bình | Code mới ở file riêng; gộp gốc chung hằng tuần |
 | Nhóm khó giải thích code khi thầy hỏi | Trung bình | Mỗi phase tách được để một người phụ trách và trình bày |
 | Cả hai máy trực cùng tắt đột ngột | Thấp | Tải tiếp phần còn thiếu (mục 4.11) |
-| Hết thời gian | – | Dừng sau Phase 4 vẫn có bản chạy được; 5.1, 5.2, 5.7 và 5.8 là phần nên có để demo |
 
 ---
 
@@ -504,8 +511,9 @@ Trước khi mở Pull Request, `AGENTS.md` của repo yêu cầu chạy `go fix
 
 | # | Câu hỏi | Đề xuất | Cần trước |
 |---|---|---|---|
-| 1 | Brief của nhóm đang để "chia mảnh kiểu BitTorrent" **ngoài phạm vi** (mục 2, D6). Nhóm có đồng ý mở lại không? | Đồng ý, thêm thành chế độ mới, không bỏ `p2p`. Phase 1–3 nằm riêng trong `src/swarm` nên chưa đụng tới phần của nhóm | Phase 4 |
-| 2 | Hạn nộp hoặc demo tiếp theo là ngày nào? | Quyết định dừng ở phase nào | Phase 4 |
-| 3 | Ai sửa L1 và L2? | Thành viên kia, vì hai lỗi nằm trong `src/group` | Phase 4 |
-| 4 | Có mấy laptop để đo, dùng wifi hay dây? | Ít nhất 4 máy; có switch dây càng tốt | Phase 6 |
+| 1 | Brief của nhóm đang để "chia mảnh kiểu BitTorrent" **ngoài phạm vi** (mục 2, D6). Nhóm có đồng ý mở lại không? | Đồng ý. Đã làm thành chế độ riêng, `p2p` vẫn là mặc định và không đổi | Trước khi gộp vào nhánh chung |
+| 2 | Hạn nộp hoặc demo tiếp theo là ngày nào? | Quyết định có làm Phase 7 không | Phase 7 |
+| 3 | ~~Ai sửa L1 và L2?~~ | **Đã sửa** (`c8302f7a`) | – |
+| 6 | Khi nào push `feat/swarm` và gộp với nhánh của thành viên kia? | Sau bước 1 của việc 6.4 | 6.4 |
+| 4 | Có mấy laptop để đo, dùng wifi hay dây? | Ít nhất 4 máy; có switch dây càng tốt | 6.4 |
 | 5 | ~~Cần mấy người nhận đủ thì origin được thoát?~~ | **Đã chốt: 2** (2026-12-23) | – |

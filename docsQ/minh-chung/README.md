@@ -2,7 +2,10 @@
 
 | File | Nội dung |
 |---|---|
-| `bench.sh` → `ket-qua-do.csv` | croc gốc 11.7.5 so với `croc group` (`seq`, `par`, `p2p`); N = 4 và 10; 3 lần. Dòng `p2p,10,1` trống vì lần đó một máy không vào được nhóm (lỗi L1) |
+| `bench.sh` → `ket-qua-do.csv` | croc gốc 11.7.5 so với `croc group` (`seq`, `par`, `p2p`); N = 4 và 10; 3 lần, **trước khi có swarm**. Dòng `p2p,10,1` trống vì lần đó một máy không vào được nhóm (lỗi L1) |
+| `bench.sh` → `ket-qua-do-swarm.csv` | Đo lại từ đầu, có thêm `swarm`, sau khi sửa L1 và L2. Dùng bảng này để trình bày |
+| `kich-ban-swarm.sh` → `kich-ban-swarm.txt` | Thoát sớm, tắt máy đột ngột, tải tiếp, gian lận, gửi thư mục |
+| `khong-gioi-han.sh` → `khong-gioi-han.csv` | File 200 MB, không giới hạn tốc độ |
 | `bo-sung.sh` → `ket-qua-bo-sung.txt` | Hai người dùng cùng một mã trên croc gốc; đo lại `p2p` N = 10 |
 | `log-trich.txt` | Trích log thật, đã che mã nhóm |
 | `mo-hinh/` → `mohinh.csv`, `mohinh-tinh-huong.csv` | **Mô hình** swarm và các cách khác. Không phải code croc |
@@ -14,8 +17,12 @@ Cần Linux hoặc WSL (script là bash) và hai bản croc: một build từ ta
 
 ```bash
 mkdir ~/do && cd ~/do
-CROC_ORIG=~/croc-goc CROC_GROUP=~/croc-swarm bash <repo>/docsQ/minh-chung/bench.sh     # khoảng 12 phút
+CROC_ORIG=~/croc-goc CROC_GROUP=~/croc-swarm bash <repo>/docsQ/minh-chung/bench.sh     # khoảng 14 phút
 CROC_ORIG=~/croc-goc CROC_GROUP=~/croc-swarm bash <repo>/docsQ/minh-chung/bo-sung.sh   # chạy sau, cùng thư mục
+
+mkdir ~/kb ~/kgh   # mỗi script dưới đây cần một thư mục trống
+(cd ~/kb  && CROC_GROUP=~/croc-swarm bash <repo>/docsQ/minh-chung/kich-ban-swarm.sh)   # khoảng 2 phút
+(cd ~/kgh && CROC_GROUP=~/croc-swarm bash <repo>/docsQ/minh-chung/khong-gioi-han.sh)   # khoảng 1 phút
 
 cd <repo>/docsQ/minh-chung/mo-hinh && bash chay-tat-ca.sh                              # khoảng 7 phút
 ```
