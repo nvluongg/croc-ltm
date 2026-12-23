@@ -1,0 +1,17 @@
+== 1. Thư mục tên tiếng Việt, có thư mục con rỗng (3 máy, --throttleUpload 4M)
+  tm-1: 205 mục, 0 khác biệt, thư mục rỗng: True
+  tm-2: 205 mục, 0 khác biệt, thư mục rỗng: True
+  tm-3: 205 mục, 0 khác biệt, thư mục rỗng: True
+  === Hoàn tất sau 5.0 s (chế độ swarm) ===
+  Origin upload 20.0 MiB (1.00 lần cỡ dữ liệu). Các thành viên upload 40.0 MiB.
+== 2. Người gửi thoát sớm, rồi tắt đột ngột một máy đang giữ dữ liệu (4 máy, máy 5 vào muộn, --throttleUpload 2M)
+  người gửi thoát, mã 0; lúc đó máy có file đúng: 1, 2, 3, 4
+  === Người gửi thoát an toàn sau 9.8 s. Đang nhận tiếp từ các thành viên khác: #1 ts-1, #3 ts-3, #5 ts-5 ===
+  Origin upload 20.0 MiB (1.00 lần cỡ dữ liệu). Các thành viên upload 73.1 MiB.
+  tắt đột ngột ts-2 (đang giữ dữ liệu); lúc đó ts-5 đã xong: False
+  cuối cùng: 5/5 máy có file đúng; ts-5 thoát với mã 0
+== 3. Tắt máy nhận giữa chừng, người khác gửi lại bằng mã mới, tải tiếp (--throttleUpload 4M)
+  đã tắt cả hai; máy nhận có file chưa: False
+  21:29:00  [↻] Tìm thấy phần tải dở: đã có 54/80 chunk, chỉ tải phần còn thiếu.
+  21:29:01  [✓] Đã nhận đủ, SHA-256 khớp (0.4 s): 6.5 MiB từ origin, 0.0 MiB từ thành viên khác. 
+  SHA-256 khớp bản gốc: True; còn thư mục tạm: False

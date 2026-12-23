@@ -11,7 +11,7 @@ Bài toán: gửi **một file cho N người**. Có ba bản cần phân biệt
 |---|---|---|
 | **A. croc gốc** 11.7.5 | Gửi 1-1, N người thì gửi N lần | Có sẵn |
 | **B. `croc group`** | Nhóm đã làm: ai nhận **đủ file** thì gửi tiếp | **Đã có code**, đo được |
-| **C. `croc group --mode swarm`** | Cải tiến: ai có **chunk nào** thì gửi chunk đó ngay | **Đã có code**, đo được trên một máy; chưa thử trên nhiều laptop |
+| **C. `croc group --mode swarm`** | Cải tiến: ai có **chunk nào** thì gửi chunk đó ngay | **Đã có code**, đo được trên một máy (Linux và Windows); chưa thử trên nhiều laptop |
 
 File 20 MB, mỗi máy upload tối đa 4 MiB/s:
 
@@ -26,7 +26,7 @@ Cả ba dòng đều đo bằng chương trình thật, trung bình 3 lần **[M
 Ba điều cần nhớ khi trình bày:
 1. Thời gian của B và C tính từ lúc nhóm bắt đầu, **không** tính lúc mọi người vào nhóm. Thời gian của A tính cả bắt tay từng người.
 2. Lợi ích chỉ rõ khi **upload của người gửi là nút thắt**. Không giới hạn tốc độ trên cùng một máy thì `par` còn nhanh hơn swarm (2,2 s so với 2,7 s, **[M12]**); các máy chung một wifi cũng có thể không nhanh hơn ([mục 6](#6-khi-nào-swarm-không-giúp-ích)).
-3. Mọi phép đo ở đây chạy trên **một máy Linux**, chưa phải nhiều laptop.
+3. Mọi phép đo ở đây chạy trên **một máy**, chưa phải nhiều laptop. Bảng trên là của Linux; đo lại trên Windows cho kết quả gần như nhau ([mục 5](#đo-trên-windows-m13)).
 
 ---
 
@@ -168,6 +168,34 @@ File 200 MB, 4 người, mọi máy trên một máy Linux 2 nhân, trung bình 
 
 Ở đây nút thắt là CPU, không phải mạng: mọi máy dùng chung 2 nhân, nên chia việc upload cho người nhận không có lợi. **`par` nhanh nhất**, swarm đứng thứ hai. Kết quả này không nói lên điều gì về nhiều laptop thật.
 
+### Đo trên Windows [M13]
+
+Bảng riêng, **không** so trực tiếp với bảng Linux vì khác máy. Relay và mọi máy là các tiến trình trên cùng một laptop.
+
+**File 20 MiB, `--throttleUpload 4M`**, trung bình 3 lần, 84/84 file nhận được đều khớp SHA-256:
+
+| Cách | N = 4 | N = 10 | Người gửi upload (N = 4 / 10) |
+|---|---:|---:|---:|
+| `group --mode p2p` | 14,2 s | 19,2 s | 2 / 3 lần |
+| `group --mode swarm` | **4,4 s** | **5,2 s** (5,1–5,4) | **1,00 / 1,00 lần** |
+
+**File 200 MiB, không giới hạn tốc độ, N = 4.** Ghi cả 3 lần đo vì có lần lệch rất xa:
+
+| Cách | Lần 1 | Lần 2 | Lần 3 |
+|---|---:|---:|---:|
+| `seq` | 4,2 s | 3,8 s | **36,7 s** |
+| `par` | 1,5 s | 2,5 s | 1,5 s |
+| `p2p` | 3,0 s | 2,9 s | 2,9 s |
+| `swarm` | 1,6 s | 1,8 s | 1,2 s |
+
+- Không giới hạn tốc độ thì **swarm không nhanh hơn `par`**: hai cách ngang nhau. Swarm có lợi hơn ở chỗ người gửi chỉ phải upload 1 lần, thay vì 4 lần như `par`.
+- Lần 36,7 s của `seq` là do ổ đĩa: 4 máy cùng ghi vào một SSD loại QLC gần đầy, tốc độ ghi có lúc tụt từ khoảng 1.000 xuống 30 MB/s. Trên nhiều laptop, mỗi máy chỉ ghi một bản nên ít gặp hơn.
+- **Trước khi sửa lỗi L4**, swarm đo được 34,9 / 1,1 / 32,8 s ([số thô](minh-chung/ket-qua-windows-truoc-L4.csv)). Không quy hết cho L4 được, vì riêng ổ đĩa cũng gây khựng cỡ đó. Bằng chứng rõ hơn là đo riêng phần truyền chunk (4 máy, 200 MiB): trung vị từ khoảng 2,3 s (8 lần) xuống 0,45 s (28 lần).
+
+**Tình huống khó trên Windows [M14]:** gửi thư mục tên tiếng Việt (205 mục, có thư mục rỗng) thì cả 3 máy giống hệt bản gốc; người gửi thoát sớm rồi tắt đột ngột một máy đang giữ dữ liệu thì vẫn 5/5 máy đúng; tắt máy nhận khi đã có 54/80 chunk thì lần sau chỉ tải 6,5 MiB còn thiếu.
+
+Điều kiện: ngày 2026-12-23, Windows 11, i7-12700H (14 nhân), RAM 16 GB, SSD Intel QLC 512 GB, Defender bật, commit `8fb84d71`. Ba loạt đo có giới hạn tốc độ (swarm; p2p N = 4; p2p N = 10) chạy cùng lúc; loạt không giới hạn chạy riêng.
+
 ### Tình huống khó, chỉ trên mô hình [M6]
 
 10 người, 20 MB, 4 MiB/s:
@@ -215,7 +243,9 @@ Khi demo trên wifi, dùng `--throttleUpload` để mô phỏng đường upload
 | M10 | Năm cách gửi, chương trình thật, cùng một bản build | [ket-qua-do-swarm.csv](minh-chung/ket-qua-do-swarm.csv) | `bench.sh` |
 | M11 | Thoát sớm, tắt máy đột ngột, tải tiếp, gian lận, thư mục | [kich-ban-swarm.txt](minh-chung/kich-ban-swarm.txt) | `kich-ban-swarm.sh` |
 | M12 | Không giới hạn tốc độ | [khong-gioi-han.csv](minh-chung/khong-gioi-han.csv) | `khong-gioi-han.sh` |
+| M13 | Đo trên Windows | [ket-qua-windows.csv](minh-chung/ket-qua-windows.csv) | `do-windows.ps1` |
+| M14 | Thư mục, thoát sớm, tải tiếp trên Windows | [kich-ban-windows.txt](minh-chung/kich-ban-windows.txt) | `kich-ban-windows.ps1` |
 | M9 | Code thật `src/swarm`, có mã hoá, chưa ghép `croc group` | [swarm-code.csv](minh-chung/swarm-code.csv) | `$env:SWARM_PERF = "1"; go test -run TestPerf -v ./src/swarm` |
 | M7, M8 | Hai lỗi có sẵn L1, L2 (đã sửa) | [log-trich.txt](minh-chung/log-trich.txt) | Xem [kế hoạch](03-ke-hoach.md#lỗi-có-sẵn-cần-sửa) |
 
-Điều kiện đo: ngày 2026-12-23, một máy ảo Linux 2 nhân CPU, relay và mọi máy là các tiến trình trên cùng máy đó. croc build với thẻ `croc_no_tailcat`. `--throttleUpload 4M`.
+Điều kiện đo (trừ M13, M14): ngày 2026-12-23, một máy ảo Linux 2 nhân CPU, relay và mọi máy là các tiến trình trên cùng máy đó. croc build với thẻ `croc_no_tailcat`. `--throttleUpload 4M`.

@@ -12,9 +12,9 @@
 | Cập nhật lần cuối | 2026-12-23 |
 | Nhánh làm việc | `feat/swarm` (mới có trên máy, chưa push) |
 | Commit nền | `88fe70a4` (croc 11.7.5 + `nvl-group`) |
-| Đã xong | Phase 0–5, và Phase 6 trừ việc 6.4 |
-| Lỗi có sẵn L1, L2 | Đã sửa (`c8302f7a`) |
-| **Tiếp theo** | **Việc 6.4: thử trên Windows và nhiều laptop** ([cách làm](#64-việc-tiếp-theo-thử-trên-windows-và-nhiều-laptop)) |
+| Đã xong | Phase 0–5, và Phase 6 trừ bước 2–4 của việc 6.4 |
+| Lỗi đã sửa | L1, L2 (`c8302f7a`), L3 (`497c53fb`), L4 (`8fb84d71`) |
+| **Tiếp theo** | **Việc 6.4, bước 2–4: đo trên 3–5 laptop.** Người làm trên các máy, không giao cho AI được ([cách làm](#64-việc-tiếp-theo-thử-trên-windows-và-nhiều-laptop)) |
 | Đang chờ quyết định | Các mục ở [phần 8](#8-việc-cần-bạn-và-nhóm-chốt) |
 
 ### Bảng tiến độ
@@ -30,14 +30,14 @@ Ký hiệu: ✅ xong · 🔄 đang làm · ⬜ chưa làm · ⏸️ tạm hoãn
 | L | Sửa lỗi có sẵn L1, L2 | 0 | ✅ | `c8302f7a` |
 | 4 | Ghép vào `croc group --mode swarm` | 1, 2, 3, L | ✅ | `7ad0aa6e`, `d2b95bf8`, `cef5ac09` |
 | 5 | Xử lý lỗi, thoát sớm, tải tiếp | 4 | ✅ | `7ad0aa6e`, `d2b95bf8`, `cef5ac09` |
-| 6 | Log, report, đo đạc, thử trên nhiều laptop | 5 | 🔄 còn 6.4 | `795619f8` |
+| 6 | Log, report, đo đạc, thử trên nhiều laptop | 5 | 🔄 6.4: xong bước 1 (Windows), còn bước 2–4 | `795619f8`, `497c53fb`, `8fb84d71` |
 | 7 | Tuỳ chọn: qua Internet, relay phát lại | 6 | ⏸️ | |
 
 **Báo thành viên kia:** `src/group` đã bị sửa (L1, L2, và các điểm nối của swarm). `protocolVersion` tăng từ 1 lên 2, nên bản build cũ và mới **không vào chung một nhóm được**.
 
 ### Lỗi có sẵn cần sửa
 
-Đã sửa cả hai ở `c8302f7a`. Phát hiện ngày 2026-12-23 khi đo `croc group`; bằng chứng ở [log-trich.txt](minh-chung/log-trich.txt).
+Đã sửa hết. L1, L2 phát hiện ngày 2026-12-23 khi đo `croc group` trên Linux ([log-trich.txt](minh-chung/log-trich.txt)); L3, L4 phát hiện cùng ngày, khi chạy lần đầu trên Windows.
 
 - [x] **L1. Thành viên thoát hẳn khi relay ngắt kết nối tạm thời.** Trong một lần đo, 10 máy vào cùng lúc thì một máy báo `connection reset by peer` rồi thoát; origin chờ đủ 10 người nên cả nhóm không bắt đầu.
   - *Ở đâu:* `joinControl` (`src/group/control.go:270`) trả lỗi thường, `joinWithRetry` (`src/group/member.go:165`) coi mọi lỗi lạ là lỗi chết.
@@ -49,6 +49,17 @@ Ký hiệu: ✅ xong · 🔄 đang làm · ⬜ chưa làm · ⏸️ tạm hoãn
   - *Hậu quả:* cặp máy đó bị coi là không đi thẳng được, có thể phải qua relay.
   - *Cách sửa:* chỉ gửi probe "máy cũ → máy mới" **sau khi** nhận kết quả probe đầu tiên của máy mới (trong `onProbeResult`), vì lúc đó chắc chắn nó đã có khoá.
   - *Test:* `TestProbeNeverFailsOnOneMachine` (code cũ: 28 probe hỏng, code mới: 0).
+- [x] **L3. Sai mật khẩu relay nhưng máy nhận chỉ thấy "mất kết nối"** (chỉ trên Windows, có sẵn ở croc gốc).
+  - *Nguyên nhân:* máy nhận gửi luôn gói `room` ngay sau mật khẩu. Relay trả lời `bad password` rồi đóng khi chưa đọc gói đó, nên Windows gửi RST và máy nhận mất câu trả lời.
+  - *Cách sửa:* relay đọc nốt gói đó (tối đa 1 s) rồi mới đóng (`src/tcp/tcp.go`). **Đây là chỗ duy nhất sửa phần lõi của croc ở bước này.** Đăng nhập đúng thì không có gì thay đổi. Relay công cộng chưa có bản sửa này.
+  - *Test:* `TestWrongPasswordAlwaysGetsAnswer` (code cũ mất 7–27 câu trả lời trên 40, code mới 0). `TestWrongPassword` của croc gốc, vốn chập chờn trên Windows, cũng hết hỏng.
+- [x] **L4. Swarm đứng yên hàng chục giây khi truyền nhanh** (chỉ trên Windows).
+  - *Hiện tượng:* 200 MB, 4 máy, không giới hạn tốc độ: có lần 1,1 s, có lần 33–35 s.
+  - *Nguyên nhân:* chunk tới theo thứ tự ngẫu nhiên. Ghi một chunk ở gần cuối file mới buộc NTFS ghi số 0 xuống ổ cho mọi phần ở trước, và lệnh ghi đứng chờ. Ổ SSD đang chậm thì một chunk chờ tới 24,7 s.
+  - *Cách sửa:* file tạm từ 16 MiB trở lên được đánh dấu *sparse* (`src/swarm/sparse_windows.go`), xong thì bỏ dấu.
+  - *Tác dụng:* đo riêng phần truyền chunk, trung vị từ khoảng 2,3 s xuống 0,45 s. Sau khi sửa, 6 lần đo bằng chương trình thật mất 1,1–1,8 s.
+  - *Còn lại:* ổ đĩa bị ghi quá tải thì chế độ nào cũng khựng được (`seq` có một lần 36,7 s), nên các lần 33–35 s ở trên có thể một phần do ổ đĩa.
+  - *Test:* `TestPartFilesAreSparseUntilFinished`.
 
 ### Nhật ký
 
@@ -56,6 +67,7 @@ Mỗi phiên thêm **một dòng ở trên cùng**.
 
 | Ngày | Ai | Đã làm | Dừng ở đâu, lưu ý |
 |---|---|---|---|
+| 2026-12-23 | Claude | **Xong bước 1 của việc 6.4: chạy được trên Windows 11.** Sửa L3, L4; sửa 4 test (xem 6.4); đo trên Windows, thử thư mục tiếng Việt, thoát sớm, tắt máy đột ngột, tải tiếp | Còn bước 2–4, cần người làm trên nhiều laptop. Một lần origin thoát chậm chưa rõ vì sao (xem 6.4). Chưa push |
 | 2026-12-23 | Claude | **Sửa L1, L2. Xong Phase 4, 5 và 6 (trừ 6.4)**: chạy được `croc group send --mode swarm`, gửi thư mục, thoát sớm, tải tiếp, qua relay giữa hai mạng; đo năm cách gửi bằng chương trình thật | Còn việc 6.4, cần người làm vì phải có nhiều máy. **Chưa chạy trên Windows lần nào** (mới biên dịch thử). Chưa push |
 | 2026-12-23 | Claude | **Xong Phase 2 và 3**: chọn chunk, super-seeding, kết nối mã hoá, `Node`. Tổng 64 test, chạy lặp 8 lần với `-race` | Chưa có lệnh để chạy tay; Phase 4 mới ghép vào `croc group`. Chưa chạy test trên Windows |
 | 2026-12-23 | Claude | **Xong Phase 1**: `src/swarm` (manifest, bitfield, lưu chunk, thư mục, tải tiếp), 26 test, chạy với `-race` trên Linux | Chưa chạy test trên Windows: `go test ./src/swarm`. Khác thiết kế ban đầu ở 4 điểm, xem đầu Phase 1 |
@@ -441,27 +453,71 @@ Các test này qua 3 lần liên tiếp với `-race`.
 
 #### 6.4 Việc tiếp theo: thử trên Windows và nhiều laptop
 
-**Bước 1, một máy Windows (khoảng 10 phút):**
-```powershell
-go test ./src/swarm ./src/group                 # test chưa từng chạy trên Windows
-go build -o croc-nvl.exe .
-.\scripts\group\thu-1-may.ps1 -Members 4 -SizeMB 20 -Throttle 4M -Mode swarm
-```
-Mong đợi: 4 dòng `KHOP`, tổng khoảng 4–5 s. Test nào hỏng thì chép nguyên phần `--- FAIL` cho phiên sau.
+**Bước 1, một máy Windows: ✅ xong (2026-12-23).** Windows 11, i7-12700H, Go 1.27.4. Số đo ở [02-so-sanh.md, mục 5](02-so-sanh.md#5-kết-quả-đầy-đủ).
 
-**Bước 2, trên mỗi laptop:** chép `croc-nvl.exe` mới (bản cũ không vào chung nhóm được), rồi chạy lại `scripts\group\firewall.ps1` bằng quyền Administrator để mở cổng 9050–9059.
+- `go test ./src/swarm ./src/group`: qua hết, chạy lặp 3 lần.
+- `go test ./...`: không có lỗi do nhánh này. Có 20 dòng lỗi **không** nằm trong `docs/test-baseline-windows.txt`, nhưng chạy trên croc gốc `v11.7.5` cũng hỏng y như vậy, vì danh sách đó tạo từ bản croc cũ hơn: `TestFindOpenPorts` (máy này có phần mềm ASUS chiếm cổng 9012–9013), `TestStartupMessage` và `TestLoadCodeWordsValidatesGenerationList` (file CRLF), `TestReceiveBrowserLinkInputs`, `TestReceiveLinkProxy`. Nên tạo lại danh sách.
+- Test đã sửa, không nới điều kiện nào:
 
-**Bước 3, đo với 3–5 laptop:** cách dựng relay và vào nhóm theo [THU_NHOM.md](../docs/THU_NHOM.md). Mỗi dòng chạy 3 lần cho **cả** `p2p` và `swarm`:
+| Test | Vì sao sai |
+|---|---|
+| `TestSwarmSendsFolder`, `TestFinishRefusesSymlinkedFolder` | Bị bỏ qua trọn vẹn vì tạo symlink trên Windows cần quyền Administrator. Giờ dùng junction, không cần quyền |
+| `TestGroupNoSecretsOnScreen` | Đòi cả máy gian lận nhận đủ file, trong khi nó có thể bị cấm trước đó. Phần kiểm tra lộ bí mật giữ nguyên |
+| `TestSwarmHoldersAskToLeave` | Chờ `origin.Run` trả về rồi mới nhấn Enter. Giờ nhấn khi máy nhận đã biết người gửi thoát |
 
-| Lần | Mạng | Lệnh thêm của người gửi | Để trả lời |
+- **Chưa rõ:** 1 lần trong hơn 200 lần chạy kịch bản này, có vẻ `origin.Run` trả về chậm hơn 1,7 s sau khi đã ngắt mọi máy (suy ra từ log); một lần khác đo được 135 ms trong `originSwarm.close`. Không ảnh hưởng dữ liệu, người gửi chỉ thoát muộn hơn. Gặp lại thì chụp stack lúc đó.
+
+**Bước 2, chuẩn bị mỗi laptop (khoảng 10 phút, một lần):**
+
+Máy L là người gửi và chạy relay. N là số máy nhận (2–4).
+
+1. Trên L, build rồi đóng gói. Bản cũ **không** vào chung nhóm được.
+   ```powershell
+   git switch feat/swarm
+   go build -o croc-nvl.exe .
+   New-Item -ItemType Directory -Force goi-nhom | Out-Null
+   Copy-Item .\croc-nvl.exe, .\scripts\group\firewall.ps1 goi-nhom\
+   Compress-Archive -Path goi-nhom\* -DestinationPath croc-nvl-nhom.zip -Force
+   (Get-FileHash .\croc-nvl.exe).Hash
+   ```
+2. Trên mỗi máy nhận: giải nén vào một thư mục cố định, chạy `Get-ChildItem | Unblock-File`, rồi so `(Get-FileHash .\croc-nvl.exe).Hash` với L.
+3. Trên **mọi** máy: tắt VPN, đặt mạng là **Private**, cắm sạc. Mở PowerShell bằng *Run as administrator*, vào thư mục đó rồi chạy (trên L thì script nằm ở `.\scripts\group\`):
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\firewall.ps1 -ExePath .\croc-nvl.exe
+   ```
+   Phải thấy **5** rule, trong đó có `swarm TCP 9050-9059`.
+4. Trên L, mở một cửa sổ riêng và để chạy suốt buổi: `.\croc-nvl.exe relay --source-join-limit 600 --room-join-limit 60`
+5. Trên L, ở cửa sổ gửi (`ipconfig` để biết IP):
+   ```powershell
+   $env:CROC_RELAY = "<IP của L>:9009"
+   .\scripts\group\make-testfile.ps1 -SizeMB 50  -Path .\thu-50MB.bin
+   .\scripts\group\make-testfile.ps1 -SizeMB 200 -Path .\thu-200MB.bin
+   ```
+
+**Bước 3, đo.** Mỗi lần: L chạy lệnh gửi; máy nhận dán khối PowerShell mà L in ra, thêm `--out .\nhan --name b1` (`b2`, `b3`…). Chạy **xen kẽ** `p2p` → `swarm` → `p2p` → `swarm`…, mỗi chế độ 3 lần, để mạng chậm đi thì hai bên cùng chịu.
+
+| Lần | Mạng | Lệnh trên L (đổi `swarm` thành `p2p` cho lần so sánh) | Để trả lời |
 |---|---|---|---|
-| a | Wifi chung | `--throttleUpload 2M` | Khi upload là nút thắt, swarm có nhanh hơn không? |
-| b | Wifi chung | (không giới hạn) | Wifi dùng chung có làm mất lợi thế không? |
-| c | Dây qua switch, nếu có | (không giới hạn) | Trường hợp lý thuyết có lợi nhất |
-| d | Wifi chung | `--leave-when-safe`, một máy vào muộn | Origin thoát rồi máy muộn vẫn xong |
-| e | Hai mạng khác nhau, nếu có | | Đi qua relay |
+| a | Wifi chung | `.\croc-nvl.exe group send --expect N --mode swarm --throttleUpload 2M --log-dir logs\lap-a .\thu-50MB.bin` | Upload là nút thắt thì swarm có nhanh hơn không? |
+| b | Wifi chung | `… --mode swarm --log-dir logs\lap-b .\thu-200MB.bin` | Wifi dùng chung có làm mất lợi thế không? |
+| c | Dây qua switch, nếu có | `… --mode swarm --log-dir logs\lap-c .\thu-200MB.bin` | Trường hợp lý thuyết có lợi nhất |
+| d | Wifi chung | `--expect` bằng N − 1, `--mode swarm --throttleUpload 2M --leave-when-safe --log-dir logs\lap-d .\thu-50MB.bin`; máy cuối vào sau 15 s | Origin thoát rồi máy muộn vẫn xong (chỉ swarm, 1 lần) |
+| e | Hai mạng khác nhau, nếu có | Mọi máy `Remove-Item Env:CROC_RELAY` để dùng relay công khai; `--mode swarm --throttleUpload 1M --log-dir logs\lap-e .\thu-50MB.bin` | Đi qua relay |
 
-**Bước 4:** `.\croc-nvl.exe group report --md logs`, dán bảng vào [02-so-sanh.md](02-so-sanh.md) mục 5, ghi rõ số máy và loại mạng. Swarm không nhanh hơn ở trường hợp nào thì ghi rõ trường hợp đó.
+Ước tính cho lần a với N = 4: `swarm` khoảng 25 s, `p2p` khoảng 75 s. Đây là **ước tính** từ công thức, không phải số đo.
+
+Kiểm tra ngay ở lần đầu:
+- Dòng `Cụm LAN (theo probe)` phải có **mọi máy trong cụm A**. Máy nào ở cụm B thì xem lại firewall và mạng Private của máy đó. Mọi máy đều ở cụm riêng thì wifi chặn các máy nối với nhau: chuyển sang hotspot điện thoại.
+- Bảng cuối: mọi dòng `done`. Với swarm, `Origin upload` khoảng 1,0 lần.
+- Trên một máy nhận, so `(Get-FileHash .\nhan\thu-50MB.bin).Hash` với L.
+
+Một lần hỏng thì chạy lại lần đó; `report` không tính lần hỏng vào trung bình.
+
+**Bước 4, ghi kết quả:**
+```powershell
+foreach ($p in "a","b","c","d","e") { if (Test-Path "logs\lap-$p") { "## Lần $p"; .\croc-nvl.exe group report --md --detail "logs\lap-$p" } } | Out-File -Encoding utf8 ket-qua-laptop.md
+```
+Đưa `ket-qua-laptop.md` cho phiên AI sau, kèm: số máy, wifi 2,4 hay 5 GHz (hoặc loại switch), máy nào cách xa router. Việc của phiên đó: thêm bảng riêng "nhiều laptop" vào [02-so-sanh.md](02-so-sanh.md) mục 5 (không thay bảng cũ), lưu số liệu thô vào `docsQ/minh-chung/` sau khi bỏ địa chỉ IP, sửa mục 0 và mục 6 theo kết quả thật. Swarm không nhanh hơn ở trường hợp nào thì ghi rõ trường hợp đó. Xong thì đánh dấu việc 6.4 và hỏi trước khi bắt đầu Phase 7.
 
 ---
 
@@ -497,7 +553,7 @@ Trước khi mở Pull Request, `AGENTS.md` của repo yêu cầu chạy `go fix
 
 | Rủi ro | Khả năng | Cách giảm |
 |---|---|---|
-| Có lỗi chỉ xảy ra trên Windows | Trung bình, vì chưa chạy lần nào | Bước 1 của việc 6.4 |
+| Có lỗi chỉ xảy ra trên Windows | Thấp: đã chạy trên một máy, mới tìm và sửa L3, L4 | Bước 2–4 của việc 6.4 |
 | Swarm không nhanh hơn trên wifi chung | **Cao** nếu không giới hạn tốc độ | Đây là giới hạn vật lý, giải thích ở [02-so-sanh.md, mục 6](02-so-sanh.md#6-khi-nào-swarm-không-giúp-ích). Đo có giới hạn upload và ghi rõ điều kiện |
 | Goroutine bị treo hoặc rò rỉ | Trung bình | `-race`; test đếm goroutine sau khi đóng; mọi lần chờ đều nghe `ctx` |
 | Firewall Windows chặn cổng mới | Trung bình | Đã cập nhật `firewall.ps1`; không nối được thì tự đi qua relay sau 8 s |
@@ -514,6 +570,6 @@ Trước khi mở Pull Request, `AGENTS.md` của repo yêu cầu chạy `go fix
 | 1 | Brief của nhóm đang để "chia mảnh kiểu BitTorrent" **ngoài phạm vi** (mục 2, D6). Nhóm có đồng ý mở lại không? | Đồng ý. Đã làm thành chế độ riêng, `p2p` vẫn là mặc định và không đổi | Trước khi gộp vào nhánh chung |
 | 2 | Hạn nộp hoặc demo tiếp theo là ngày nào? | Quyết định có làm Phase 7 không | Phase 7 |
 | 3 | ~~Ai sửa L1 và L2?~~ | **Đã sửa** (`c8302f7a`) | – |
-| 6 | Khi nào push `feat/swarm` và gộp với nhánh của thành viên kia? | Sau bước 1 của việc 6.4 | 6.4 |
+| 6 | Khi nào push `feat/swarm` và gộp với nhánh của thành viên kia? | Bước 1 đã xong, **có thể quyết định ngay** | – |
 | 4 | Có mấy laptop để đo, dùng wifi hay dây? | Ít nhất 4 máy; có switch dây càng tốt | 6.4 |
 | 5 | ~~Cần mấy người nhận đủ thì origin được thoát?~~ | **Đã chốt: 2** (2026-12-23) | – |

@@ -1,0 +1,13 @@
+cach,N,lan,file_MB,gioi_han,tong_s,nhan_dung,origin_upload_lan
+seq,4,1,200,khong,3.9,4,4
+par,4,1,200,khong,1.4,4,4
+p2p,4,1,200,khong,3.2,4,2
+swarm,4,1,200,khong,34.9,4,1.01
+seq,4,2,200,khong,3.8,4,4
+par,4,2,200,khong,1.6,4,4
+p2p,4,2,200,khong,3.1,4,2
+swarm,4,2,200,khong,1.1,4,1.00
+seq,4,3,200,khong,3.9,4,4
+par,4,3,200,khong,1.4,4,4
+p2p,4,3,200,khong,3.0,4,2
+swarm,4,3,200,khong,32.8,4,1.01

@@ -7,6 +7,8 @@
 | `kich-ban-swarm.sh` → `kich-ban-swarm.txt` | Thoát sớm, tắt máy đột ngột, tải tiếp, gian lận, gửi thư mục |
 | `khong-gioi-han.sh` → `khong-gioi-han.csv` | File 200 MB, không giới hạn tốc độ |
 | `bo-sung.sh` → `ket-qua-bo-sung.txt` | Hai người dùng cùng một mã trên croc gốc; đo lại `p2p` N = 10 |
+| `do-windows.ps1` → `ket-qua-windows.csv` | **Windows**, một máy: có và không giới hạn tốc độ, sau khi sửa L4. `ket-qua-windows-truoc-L4.csv`: không giới hạn, trước khi sửa |
+| `kich-ban-windows.ps1` → `kich-ban-windows.txt` | **Windows**: thư mục tên tiếng Việt, thoát sớm và tắt máy đột ngột, tải tiếp |
 | `log-trich.txt` | Trích log thật, đã che mã nhóm |
 | `mo-hinh/` → `mohinh.csv`, `mohinh-tinh-huong.csv` | **Mô hình** swarm và các cách khác. Không phải code croc |
 | `swarm-code.csv` | Code thật của `src/swarm` (có mã hoá), mọi máy trong một tiến trình. Chạy lại: đặt `SWARM_PERF=1` rồi `go test -run TestPerf -v ./src/swarm` |
@@ -25,6 +27,14 @@ mkdir ~/kb ~/kgh   # mỗi script dưới đây cần một thư mục trống
 (cd ~/kgh && CROC_GROUP=~/croc-swarm bash <repo>/docsQ/minh-chung/khong-gioi-han.sh)   # khoảng 1 phút
 
 cd <repo>/docsQ/minh-chung/mo-hinh && bash chay-tat-ca.sh                              # khoảng 7 phút
+```
+
+Trên Windows (PowerShell, trong thư mục repo, sau `go build -o croc-nvl.exe .`):
+
+```powershell
+.\docsQ\minh-chung\kich-ban-windows.ps1 -WorkDir D:\thu-swarm                                        # khoảng 1 phút
+.\docsQ\minh-chung\do-windows.ps1 -Csv kq.csv -WorkDir D:\thu-do -Che swarm,p2p -N 4,10 -Throttle 4M # khoảng 3 phút
+.\docsQ\minh-chung\do-windows.ps1 -Csv kq.csv -WorkDir D:\thu-do -Che seq,par,p2p,swarm -SizeMB 200  # khoảng 2 phút
 ```
 
 ## Giới hạn
