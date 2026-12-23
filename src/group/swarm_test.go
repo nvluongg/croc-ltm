@@ -461,19 +461,15 @@ func TestSwarmTwoClusters(t *testing.T) {
 	dir := t.TempDir()
 	path, _ := writeRandomFile(t, dir, "phim.bin", 6<<20)
 	want := treeOf(t, dir)
-	lab := newSwarmLab(t, OriginConfig{FilePath: path, Expect: 5, ThrottleUpload: "4M"})
+	relay, sent := countingRelay(t, startTestRelay(t, ""))
+	lab := newSwarmLabAt(t, relay, OriginConfig{FilePath: path, Expect: 5, ThrottleUpload: "4M"})
 	members := []*labMember{lab.join("may-a1"), lab.join("may-b1"), lab.join("may-b2"), lab.join("may-b3"), lab.join("may-a2")}
 	result := lab.waitOrigin()
 	lab.waitMembers(members...)
 	checkFiles(t, want, members...)
-	var relayed int64
-	for _, m := range result.Members {
-		if strings.HasPrefix(m.Name, "may-b") {
-			relayed += m.FromOrigin
-		}
-	}
-	if relayed < 6<<20 || relayed > 9<<20 {
-		t.Errorf("cụm B nhận %d byte từ origin, mong đợi khoảng một lần cỡ file", relayed)
+	// Đếm ở relay chứ không đếm FromOrigin: cụm B còn lấy chunk của máy đại diện cụm A.
+	if relayed := sent.Load(); relayed < 6<<20 || relayed > 9<<20 {
+		t.Errorf("%d byte đi qua relay, mong đợi khoảng một lần cỡ file", relayed)
 	}
 	if ratio := float64(result.OriginBytes) / (6 << 20); ratio > 2.6 {
 		t.Errorf("origin upload %.2f lần cỡ file", ratio)

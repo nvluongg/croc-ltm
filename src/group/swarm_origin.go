@@ -18,6 +18,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net"
 	"slices"
 	"strconv"
@@ -51,10 +52,12 @@ type originSwarm struct {
 	store *swarm.Store
 	node  *swarm.Node
 
-	dirty     bool           // danh sách máy có thể đã đổi, cần tính lại
-	sentPeers map[int]string // danh sách đã gửi cho từng member gần nhất
-	needRelay map[int]bool   // member phải gặp origin qua relay dù probe nói nối được
-	reports   map[int][]int  // máy bị báo → các máy đã báo
+	dirty     bool                 // danh sách máy có thể đã đổi, cần tính lại
+	sentPeers map[int]string       // danh sách đã gửi cho từng member gần nhất
+	needRelay map[int]bool         // member phải gặp origin qua relay dù probe nói nối được
+	linkSeen  map[[2]int]time.Time // cặp đại diện hai mạng → lần cuối thấy nối với nhau (swarm_relay.go)
+	groups    map[int]int          // nhóm hé lộ chunk đã báo cho Node
+	reports   map[int][]int        // máy bị báo → các máy đã báo
 	printedAt time.Time
 
 	// Origin thoát sớm (swarm_leave.go).
@@ -189,6 +192,9 @@ func (o *Origin) swarmTick(now time.Time) {
 			o.swarmFail(m, fmt.Sprintf("không nhận thêm được chunk nào trong %.0f s", swarmStallLimit.Seconds()))
 		}
 	}
+	if !maps.Equal(o.swarm.groups, o.swarmGroups(now)) {
+		o.swarm.dirty = true // hai mạng vừa nối được, hoặc mất nối, qua relay
+	}
 	if o.swarm.dirty {
 		o.swarm.dirty = false
 		o.sendSwarmPeers()
@@ -209,32 +215,6 @@ func (o *Origin) swarmFail(m *memberState, reason string) {
 	m.status = statusFailed
 	o.printf("[✗] #%d %s hỏng: %s", m.id, m.name, reason)
 	o.logEvent(logTransferFailed, map[string]any{"source": originID, "target": m.id, "reason": reason, "next": "failed"})
-}
-
-// swarmRelayPairs: các cặp phải gặp nhau qua relay. Mỗi cụm LAN không nối thẳng
-// được tới cụm của origin có tối đa hai máy đại diện gặp origin qua relay; các
-// máy còn lại trong cụm lấy chunk từ máy đại diện. Nhờ vậy dữ liệu chỉ đi qua
-// relay khoảng một lần cho mỗi cụm.
-func (o *Origin) swarmRelayPairs() map[[2]int]bool {
-	pairs := map[[2]int]bool{}
-	ids := []int{originID}
-	for _, id := range o.order {
-		if m := o.members[id]; m.online && !m.banned {
-			ids = append(ids, id)
-		}
-	}
-	for _, group := range clusters(ids, o.reach) {
-		if slices.Contains(group, originID) {
-			continue
-		}
-		for _, id := range group[:min(2, len(group))] {
-			pairs[[2]int{originID, id}] = true
-		}
-	}
-	for id := range o.swarm.needRelay {
-		pairs[[2]int{originID, id}] = true
-	}
-	return pairs
 }
 
 // swarmPeersOf: danh sách máy mà máy id được trao đổi cùng.
@@ -272,9 +252,9 @@ func (o *Origin) swarmPeersOf(id int, relayPairs map[[2]int]bool) []swarmPeer {
 func (o *Origin) sendSwarmPeers() {
 	relayPairs := o.swarmRelayPairs()
 	mine := swarmPeersToNode(o.swarmPeersOf(originID, relayPairs), o.croc)
-	groups := o.swarmGroups()
+	o.swarm.groups = o.swarmGroups(time.Now())
 	for i := range mine {
-		mine[i].Group = groups[mine[i].ID]
+		mine[i].Group = o.swarm.groups[mine[i].ID]
 	}
 	if err := o.swarm.node.SetPeers(mine); err != nil {
 		o.printf("[!] Không cập nhật được danh sách máy: %v", err)
@@ -293,22 +273,6 @@ func (o *Origin) sendSwarmPeers() {
 			o.swarm.sentPeers[id] = string(data)
 		}
 	}
-}
-
-// swarmGroups chia các member theo cụm nối thẳng được với nhau, để origin hé lộ
-// mỗi chunk một lần cho mỗi cụm. Máy phải đi qua relay dù probe nói nối được thì
-// coi như ở một mình.
-func (o *Origin) swarmGroups() map[int]int {
-	groups := map[int]int{}
-	for i, cluster := range o.currentClusters() {
-		for _, id := range cluster {
-			groups[id] = i
-			if o.swarm.needRelay[id] {
-				groups[id] = -id
-			}
-		}
-	}
-	return groups
 }
 
 // swarmPeersToNode đổi danh sách nhận qua kênh điều khiển sang dạng của src/swarm.
