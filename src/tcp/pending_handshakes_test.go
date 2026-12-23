@@ -408,3 +408,29 @@ func TestFirstMessageCompletionUsesOverallDeadline(t *testing.T) {
 	}
 	waitForRawConnectionClose(t, raw)
 }
+
+// The relay must deliver its answer before closing, even though the client has
+// already pipelined a room frame that the relay will never use.
+func TestWrongPasswordAlwaysGetsAnswer(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		_ = RunWithListener(listener, "pass123", WithCtx(ctx), WithLogLevel("error"))
+	}()
+	defer func() { cancel(); <-stopped }()
+	lost := 0
+	for range 40 {
+		_, _, _, err := ConnectToTCPServer(listener.Addr().String(), "wrongpass", "testRoom", 5*time.Second)
+		if err == nil || !strings.Contains(err.Error(), "bad password") {
+			lost++
+		}
+	}
+	if lost > 0 {
+		t.Fatalf("%d of 40 clients lost the relay's answer", lost)
+	}
+}

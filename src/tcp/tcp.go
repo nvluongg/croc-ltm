@@ -350,6 +350,10 @@ func (s *server) serve(listener net.Listener) error {
 
 const keepaliveWriteTimeout = 5 * time.Second
 
+// rejectedRoomDrainTimeout bounds how long a client with a wrong password can
+// keep its handshake slot while the relay reads its pipelined room frame.
+const rejectedRoomDrainTimeout = time.Second
+
 // waitForPeer owns all writes to the first peer until the second peer can
 // start forwarding. A join can happen during a write, but never waits for
 // that write under the room map lock.
@@ -520,6 +524,14 @@ func (s *server) clientHandshake(c *comm.Comm, deadline, firstMessageDeadline ti
 		if sendErr := send(enc); sendErr != nil {
 			return handshakeResult{}, fmt.Errorf("send error: %w", sendErr)
 		}
+		// Clients pipeline their room frame right after the password. Closing a
+		// socket with unread data sends a reset, and Windows clients then lose
+		// the reply above. Consume that frame first, for a bounded time.
+		drainDeadline := time.Now().Add(rejectedRoomDrainTimeout)
+		if drainDeadline.After(deadline) {
+			drainDeadline = deadline
+		}
+		_, _ = c.ReceiveWithDeadlineLimit(drainDeadline, maxHandshakeRoomSize)
 		return handshakeResult{}, passwordErr
 	}
 
