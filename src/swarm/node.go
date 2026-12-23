@@ -41,6 +41,10 @@ type Peer struct {
 	Origin bool
 	Addrs  []string // các địa chỉ "IP:cổng" để thử; rỗng nếu không nối tới được
 	Key    []byte   // khoá của cặp (PairKey). BÍ MẬT
+	// Relay, nếu khác nil, nối tới máy này qua một điểm hẹn chung (room trên relay
+	// của croc). CẢ HAI máy phải cùng gọi; trả về kết nối đã sẵn sàng để bắt tay.
+	// Dùng khi hai máy không nối thẳng được với nhau.
+	Relay func(ctx context.Context) (net.Conn, error)
 }
 
 // Config là các thiết lập của một Node.
@@ -59,6 +63,11 @@ type Config struct {
 	OnBadPeer func(peer, chunk int)
 	// OnWarning nhận các lỗi không làm dừng việc truyền, ví dụ file nguồn bị sửa.
 	OnWarning func(error)
+	// OnAskStay: máy peer muốn về và hỏi máy này có trực thay không
+	// (docsQ/03-ke-hoach.md mục 4.9). nil = luôn từ chối. Không được chờ lâu.
+	OnAskStay func(peer int) bool
+	// Tamper sửa dữ liệu ngay trước khi gửi. CHỈ ĐỂ DEMO và test máy gian lận.
+	Tamper func(chunk int, data []byte)
 
 	tune tuning // chỉ test đổi
 }
@@ -71,8 +80,8 @@ type tuning struct {
 	stale       time.Duration // xem Seeder
 	stall       time.Duration // đã xin mà không nhận được byte nào thì ngắt
 	retryMax    time.Duration // khoảng cách lớn nhất giữa hai lần thử nối
-	// tamper sửa dữ liệu trước khi gửi, để thử máy gian lận.
-	tamper func(chunk int, data []byte)
+	endgame     time.Duration // chờ một chunk lâu chừng này thì xin thêm máy khác
+	relayWait   time.Duration // chờ máy kia tới điểm hẹn trên relay
 }
 
 func (t *tuning) setDefaults() {
@@ -86,6 +95,8 @@ func (t *tuning) setDefaults() {
 		{&t.stale, 15 * time.Second},
 		{&t.stall, time.Minute},
 		{&t.retryMax, 5 * time.Second},
+		{&t.endgame, 3 * time.Second},
+		{&t.relayWait, 30 * time.Second},
 	} {
 		if *d.value == 0 {
 			*d.value = d.fallback
@@ -118,6 +129,7 @@ type Node struct {
 	picker   *Picker
 	seeder   *Seeder   // nil nếu không phải origin
 	idle     time.Time // từ lúc nào không có gì để xin; zero = đang tải
+	lastNeed time.Time // lần gần nhất gửi NEED
 	received map[int]int64
 	sent     map[int]int64
 }
@@ -214,6 +226,7 @@ type Stats struct {
 	Connected   []int         // ID các máy đang nối, tăng dần
 	Received    map[int]int64 // byte đã nhận ĐÚNG từ mỗi máy
 	Sent        map[int]int64 // byte đã gửi cho mỗi máy, kể cả phần bị bỏ
+	PeerHave    map[int]int   // số chunk mỗi máy đang nối báo là có
 }
 
 // Stats trả về số liệu hiện tại.
@@ -222,10 +235,11 @@ func (n *Node) Stats() Stats {
 	defer n.mu.Unlock()
 	s := Stats{
 		Have: n.picker.mine.Count(), Total: n.chunks,
-		Received: make(map[int]int64, len(n.received)), Sent: make(map[int]int64, len(n.sent)),
+		Received: make(map[int]int64, len(n.received)), Sent: make(map[int]int64, len(n.sent)), PeerHave: map[int]int{},
 	}
 	for id := range n.conns {
 		s.Connected = append(s.Connected, id)
+		s.PeerHave[id] = n.picker.peers[id].have.Count()
 	}
 	slices.Sort(s.Connected)
 	maps.Copy(s.Received, n.received)
@@ -255,7 +269,8 @@ func (n *Node) SetPeers(peers []Peer) error {
 	}
 	for id, old := range n.peers {
 		p, keep := wanted[id]
-		if keep && slices.Equal(p.Key, old.Key) && slices.Equal(p.Addrs, old.Addrs) && p.Origin == old.Origin {
+		if keep && slices.Equal(p.Key, old.Key) && slices.Equal(p.Addrs, old.Addrs) &&
+			p.Origin == old.Origin && (p.Relay == nil) == (old.Relay == nil) {
 			delete(wanted, id) // không đổi gì
 			continue
 		}
@@ -270,6 +285,9 @@ func (n *Node) SetPeers(peers []Peer) error {
 		n.peers[id] = &knownPeer{Peer: p, stop: stop}
 		if len(p.Addrs) > 0 {
 			n.wg.Go(func() { n.keepConnected(ctx, p) })
+		}
+		if p.Relay != nil {
+			n.wg.Go(func() { n.keepRelayed(ctx, p) })
 		}
 	}
 	return nil
@@ -310,6 +328,49 @@ func (n *Node) keepConnected(ctx context.Context, p Peer) {
 	}
 }
 
+// keepRelayed giữ kết nối tới máy p qua điểm hẹn trên relay. Hai máy cùng tới
+// room; máy có ID nhỏ hơn đóng vai "nối tới" khi bắt tay.
+func (n *Node) keepRelayed(ctx context.Context, p Peer) {
+	for {
+		n.mu.Lock()
+		connected, banned := n.conns[p.ID] != nil, n.banned[p.ID]
+		n.mu.Unlock()
+		if banned {
+			return
+		}
+		if !connected {
+			if s := n.meet(ctx, p); s != nil {
+				n.start(newPeerConn(n, p.ID, min(n.cfg.ID, p.ID), s))
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(min(time.Second, n.tune.retryMax)):
+		}
+	}
+}
+
+func (n *Node) meet(ctx context.Context, p Peer) *secureConn {
+	conn, err := p.Relay(ctx)
+	if err != nil {
+		return nil
+	}
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	var s *secureConn
+	id := p.ID
+	if n.cfg.ID < p.ID {
+		s, err = dialHandshake(conn, n.cfg.ID, p.ID, p.Key, n.tune.relayWait)
+	} else {
+		s, id, err = acceptHandshake(conn, n.cfg.ID, n.keyOf, n.tune.relayWait)
+	}
+	if !stop() || err != nil || id != p.ID {
+		conn.Close()
+		return nil
+	}
+	return s
+}
+
 // dialAny thử mọi địa chỉ của máy p cùng lúc, dùng địa chỉ bắt tay xong trước.
 func (n *Node) dialAny(ctx context.Context, p Peer) *secureConn {
 	ctx, cancel := context.WithTimeout(ctx, handshakeTime)
@@ -325,7 +386,7 @@ func (n *Node) dialAny(ctx context.Context, p Peer) *secureConn {
 			}
 			// Bị huỷ giữa lúc bắt tay (địa chỉ khác đã xong): đóng để thoát ngay.
 			stop := context.AfterFunc(ctx, func() { conn.Close() })
-			s, err := dialHandshake(conn, n.cfg.ID, p.ID, p.Key)
+			s, err := dialHandshake(conn, n.cfg.ID, p.ID, p.Key, handshakeTime)
 			if !stop() || err != nil {
 				conn.Close()
 				s = nil
@@ -369,7 +430,7 @@ func (n *Node) acceptLoop() {
 			defer func() { <-pending }()
 			stop := context.AfterFunc(n.ctx, func() { conn.Close() })
 			defer stop()
-			s, id, err := acceptHandshake(conn, n.cfg.ID, n.keyOf)
+			s, id, err := acceptHandshake(conn, n.cfg.ID, n.keyOf, handshakeTime)
 			if err != nil {
 				conn.Close()
 				return
@@ -468,12 +529,7 @@ func (n *Node) fill() {
 		if !ok {
 			break
 		}
-		p := n.conns[id]
-		if n.picker.peers[id].inflight == 0 {
-			p.lastPiece = time.Now()
-		}
-		n.picker.Requested(id, chunk)
-		p.enqueueChunk(frameRequest, chunk)
+		n.request(id, chunk)
 	}
 	switch {
 	case n.picker.Inflight() > 0 || n.picker.mine.Full():
@@ -481,6 +537,18 @@ func (n *Node) fill() {
 	case n.idle.IsZero():
 		n.idle = time.Now()
 	}
+}
+
+// request xin chunk từ máy id. Người gọi giữ mu.
+func (n *Node) request(id, chunk int) {
+	p := n.conns[id]
+	now := time.Now()
+	if n.picker.peers[id].inflight == 0 {
+		p.lastPiece = now
+	}
+	p.askedAt[chunk] = now
+	n.picker.Requested(id, chunk)
+	p.enqueueChunk(frameRequest, chunk)
 }
 
 // reveal cho máy p biết thêm vài chunk (chỉ origin). Người gọi giữ mu.
@@ -520,19 +588,41 @@ func (n *Node) onNeed(p *peerConn) {
 func (n *Node) onReject(p *peerConn, chunk int) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if p.ignored[chunk] {
+		delete(p.ignored, chunk) // máy kia xác nhận đã huỷ
+		return
+	}
 	if n.conns[p.id] == p {
+		delete(p.askedAt, chunk)
 		n.picker.Finished(p.id, chunk, false)
 		n.fill()
 	}
 }
 
-// expecting: có đang chờ chunk này từ máy p không. Cũng ghi nhận máy p còn đang
-// gửi dữ liệu.
-func (n *Node) expecting(p *peerConn, chunk int) bool {
+type pieceState int
+
+const (
+	pieceUnasked pieceState = iota // chưa từng xin: máy kia sai giao thức
+	pieceWanted
+	pieceIgnored // đã xin rồi huỷ
+)
+
+// expecting: phần dữ liệu vừa tới từ máy p thuộc loại nào. last = đây là phần
+// cuối của chunk. Cũng ghi nhận máy p còn đang gửi dữ liệu.
+func (n *Node) expecting(p *peerConn, chunk int, last bool) pieceState {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	p.lastPiece = time.Now()
-	return n.conns[p.id] == p && n.picker.RequestedFrom(p.id, chunk)
+	if p.ignored[chunk] {
+		if last {
+			delete(p.ignored, chunk)
+		}
+		return pieceIgnored
+	}
+	if n.conns[p.id] == p && n.picker.RequestedFrom(p.id, chunk) {
+		return pieceWanted
+	}
+	return pieceUnasked
 }
 
 // onChunk: đã nhận đủ byte của một chunk. Kiểm tra, ghi, rồi báo cho mọi máy.
@@ -555,7 +645,15 @@ func (n *Node) onChunk(p *peerConn, chunk int, data []byte) error {
 		// Kết nối vừa bị thay thế: chunk đã ghi rồi nên vẫn phải ghi nhận.
 		n.picker.Got(chunk)
 	} else {
+		delete(p.askedAt, chunk)
 		n.picker.Finished(p.id, chunk, true)
+	}
+	// Chunk này còn được xin từ máy khác (endgame): báo máy đó khỏi gửi.
+	for _, id := range n.picker.CancelOthers(chunk) {
+		other := n.conns[id]
+		delete(other.askedAt, chunk)
+		other.ignored[chunk] = true
+		other.enqueueChunk(frameCancel, chunk)
 	}
 	n.received[p.id] += int64(len(data))
 	for _, other := range n.conns {
@@ -607,7 +705,7 @@ func (n *Node) countSent(id, bytes int) {
 // watch xử lý những việc chỉ nhận ra được theo thời gian: máy này bị kẹt, hoặc
 // một máy khác nhận yêu cầu mà không gửi gì.
 func (n *Node) watch() {
-	ticker := time.NewTicker(min(n.tune.needAfter, n.tune.stall) / 4)
+	ticker := time.NewTicker(min(n.tune.needAfter, n.tune.stall, n.tune.endgame) / 4)
 	defer ticker.Stop()
 	for {
 		select {
@@ -623,16 +721,102 @@ func (n *Node) checkTimers(now time.Time) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if !n.idle.IsZero() && now.Sub(n.idle) >= n.tune.needAfter {
-		n.idle = now
-		for id, p := range n.conns {
-			if n.peers[id] != nil && n.peers[id].Origin {
-				p.enqueue(frameNeed, nil)
-			}
-		}
+		n.askOrigin(now)
 	}
+	n.endgame(now)
 	for id, p := range n.conns {
 		if n.picker.peers[id].inflight > 0 && now.Sub(p.lastPiece) >= n.tune.stall {
 			p.close() // detach sẽ xin lại các chunk đó từ máy khác
+		}
+	}
+}
+
+// endgame: cuối lần tải, vài chunk cuối có thể nằm ở một máy rất chậm. Chunk nào
+// chờ quá lâu thì xin thêm từ một máy khác; chunk nào tới trước thì lấy, bên còn
+// lại được báo huỷ. Chỉ làm khi không còn gì khác để xin. Người gọi giữ mu.
+func (n *Node) endgame(now time.Time) {
+	if n.picker.Inflight() == 0 || n.picker.Inflight() >= maxInflight {
+		return
+	}
+	stuck := false
+	for id, p := range n.conns {
+		for chunk, at := range p.askedAt {
+			if now.Sub(at) < n.tune.endgame || len(n.picker.requested[chunk]) > 1 {
+				continue
+			}
+			if other, ok := n.picker.PickAgain(chunk); ok && other != id {
+				n.request(other, chunk)
+			} else {
+				stuck = true // không máy nào khác báo có chunk này
+			}
+		}
+	}
+	if stuck {
+		n.askOrigin(now)
+	}
+}
+
+// askOrigin gửi NEED cho origin, không dày hơn một lần mỗi needAfter. Người gọi
+// giữ mu.
+func (n *Node) askOrigin(now time.Time) {
+	if now.Sub(n.lastNeed) < n.tune.needAfter {
+		return
+	}
+	n.lastNeed = now
+	for id, p := range n.conns {
+		if n.peers[id] != nil && n.peers[id].Origin {
+			p.enqueue(frameNeed, nil)
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Nhờ trực thay (docsQ/03-ke-hoach.md mục 4.9)
+// ---------------------------------------------------------------------------
+
+// AskStay hỏi máy peer có ở lại trực thay không. Trả về true khi máy đó đã nhận
+// lời; từ lúc đó nó tự coi mình là máy trực.
+func (n *Node) AskStay(ctx context.Context, peer int) bool {
+	n.mu.Lock()
+	p := n.conns[peer]
+	if p == nil || p.stay != nil {
+		n.mu.Unlock()
+		return false
+	}
+	answer := make(chan bool, 1)
+	p.stay = answer
+	n.mu.Unlock()
+	defer func() {
+		n.mu.Lock()
+		p.stay = nil
+		n.mu.Unlock()
+	}()
+	p.enqueue(frameAskStay, nil)
+	select {
+	case ok := <-answer:
+		return ok
+	case <-p.ctx.Done():
+		return false
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func (n *Node) onAskStay(p *peerConn) {
+	kind := frameStayNo
+	if n.cfg.OnAskStay != nil && n.cfg.OnAskStay(p.id) {
+		kind = frameStayOK
+	}
+	p.enqueue(kind, nil)
+}
+
+func (n *Node) onStayAnswer(p *peerConn, ok bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if p.stay != nil {
+		select {
+		case p.stay <- ok:
+		default:
 		}
 	}
 }

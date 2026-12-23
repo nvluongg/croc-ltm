@@ -34,7 +34,16 @@ type peerConn struct {
 
 	partial map[int][]byte // chunk đang nhận dở; chỉ readLoop dùng
 
-	lastPiece time.Time // node.mu bảo vệ
+	// canceled: chunk mà MÁY KIA không cần nữa (queueMu bảo vệ).
+	canceled map[int]bool
+
+	// Các trường dưới do node.mu bảo vệ.
+	lastPiece time.Time
+	askedAt   map[int]time.Time // chunk đang xin → lúc xin
+	// ignored: chunk máy này đã huỷ nhưng máy kia có thể đang gửi dở; bỏ qua cho
+	// tới phần cuối cùng, hoặc tới khi máy kia xác nhận bằng REJECT.
+	ignored map[int]bool
+	stay    chan bool // chờ trả lời ASK_STAY; nil nếu không hỏi
 }
 
 type controlFrame struct {
@@ -47,6 +56,7 @@ func newPeerConn(n *Node, id, dialer int, conn *secureConn) *peerConn {
 	return &peerConn{
 		node: n, id: id, dialer: dialer, conn: conn, ctx: ctx, cancel: cancel,
 		wake: make(chan struct{}, 1), serve: make(chan int, maxQueuedRequests), partial: map[int][]byte{},
+		canceled: map[int]bool{}, askedAt: map[int]time.Time{}, ignored: map[int]bool{},
 	}
 }
 
@@ -97,6 +107,15 @@ func (p *peerConn) enqueueChunk(kind byte, chunk int) {
 	p.enqueue(kind, binary.BigEndian.AppendUint32(nil, uint32(chunk)))
 }
 
+// takeCancel: máy kia đã huỷ chunk này chưa. Có thì xoá dấu và trả về true.
+func (p *peerConn) takeCancel(chunk int) bool {
+	p.queueMu.Lock()
+	defer p.queueMu.Unlock()
+	was := p.canceled[chunk]
+	delete(p.canceled, chunk)
+	return was
+}
+
 func (p *peerConn) controlLoop() error {
 	ping := time.NewTicker(p.node.tune.pingEvery)
 	defer ping.Stop()
@@ -131,6 +150,10 @@ func (p *peerConn) serveLoop() error {
 		case <-p.ctx.Done():
 			return p.ctx.Err()
 		}
+		if p.takeCancel(chunk) {
+			p.enqueueChunk(frameReject, chunk)
+			continue
+		}
 		data, err := p.node.cfg.Store.ReadChunk(chunk, buffer)
 		if err != nil {
 			if errors.Is(err, ErrDiskChanged) {
@@ -140,8 +163,8 @@ func (p *peerConn) serveLoop() error {
 			continue
 		}
 		buffer = data
-		if p.node.tune.tamper != nil {
-			p.node.tune.tamper(chunk, data)
+		if p.node.cfg.Tamper != nil {
+			p.node.cfg.Tamper(chunk, data)
 		}
 		if err := p.sendChunk(chunk, data); err != nil {
 			return err
@@ -153,6 +176,10 @@ func (p *peerConn) sendChunk(chunk int, data []byte) error {
 	var header [8]byte
 	binary.BigEndian.PutUint32(header[:], uint32(chunk))
 	for offset := 0; offset < len(data); offset += pieceSize {
+		if p.takeCancel(chunk) {
+			p.enqueueChunk(frameReject, chunk)
+			return nil
+		}
 		piece := data[offset:min(offset+pieceSize, len(data))]
 		if limiter := p.node.cfg.Limiter; limiter != nil {
 			if err := limiter.WaitN(p.ctx, len(piece)); err != nil {
@@ -203,6 +230,12 @@ func (p *peerConn) handle(kind byte, payload []byte) error {
 	case frameNeed:
 		p.node.onNeed(p)
 		return nil
+	case frameAskStay:
+		p.node.onAskStay(p)
+		return nil
+	case frameStayOK, frameStayNo:
+		p.node.onStayAnswer(p, kind == frameStayOK)
+		return nil
 	case framePiece:
 		return p.onPiece(payload)
 	case frameBitfield:
@@ -225,7 +258,7 @@ func (p *peerConn) handle(kind byte, payload []byte) error {
 		}
 		p.node.onHave(p, chunks)
 		return nil
-	case frameRequest, frameReject:
+	case frameRequest, frameReject, frameCancel:
 		chunks, err := p.chunkNumbers(payload)
 		if err != nil {
 			return err
@@ -233,11 +266,18 @@ func (p *peerConn) handle(kind byte, payload []byte) error {
 		if len(chunks) != 1 {
 			return fmt.Errorf("%w: chỉ được nêu một chunk", errProtocol)
 		}
-		if kind == frameReject {
+		switch kind {
+		case frameReject:
 			delete(p.partial, chunks[0])
 			p.node.onReject(p, chunks[0])
 			return nil
+		case frameCancel:
+			p.queueMu.Lock()
+			p.canceled[chunks[0]] = true
+			p.queueMu.Unlock()
+			return nil
 		}
+		p.takeCancel(chunks[0]) // dấu huỷ cũ không áp cho yêu cầu mới
 		select {
 		case p.serve <- chunks[0]:
 			return nil
@@ -256,11 +296,18 @@ func (p *peerConn) onPiece(payload []byte) error {
 		return fmt.Errorf("%w: PIECE rỗng", errProtocol)
 	}
 	chunk, offset, data := binary.BigEndian.Uint32(payload), binary.BigEndian.Uint32(payload[4:]), payload[8:]
-	if chunk >= uint32(p.node.chunks) || !p.node.expecting(p, int(chunk)) {
-		return fmt.Errorf("%w: gửi chunk %d mà không ai xin", errProtocol, chunk)
+	if chunk >= uint32(p.node.chunks) {
+		return fmt.Errorf("%w: không có chunk %d", errProtocol, chunk)
 	}
 	c := int(chunk)
 	_, length := p.node.cfg.Store.Manifest().ChunkRange(c)
+	switch p.node.expecting(p, c, int64(offset)+int64(len(data)) >= length) {
+	case pieceUnasked:
+		return fmt.Errorf("%w: gửi chunk %d mà không ai xin", errProtocol, chunk)
+	case pieceIgnored:
+		delete(p.partial, c)
+		return nil
+	}
 	got := p.partial[c]
 	if int64(offset) != int64(len(got)) || int64(len(got)+len(data)) > length {
 		return fmt.Errorf("%w: PIECE sai vị trí", errProtocol)

@@ -41,6 +41,10 @@ const (
 	frameReject        // không đưa được chunk này
 	frameNeed          // tôi đang kẹt, hãy hé lộ thêm (chỉ gửi cho origin)
 	framePing          // giữ kết nối
+	frameCancel        // không cần chunk này nữa (đã có từ máy khác)
+	frameAskStay       // tôi muốn về, bạn ở lại trực thay được không
+	frameStayOK        // được, từ giờ tôi trực
+	frameStayNo        // không
 )
 
 const (
@@ -136,8 +140,21 @@ func (s *secureConn) confirm() error {
 	return nil
 }
 
-// dialHandshake: phía nối tới. Lỗi thì người gọi phải đóng conn.
-func dialHandshake(conn net.Conn, self, peer int, pairKey []byte) (*secureConn, error) {
+// receivePlain đọc một tin của bước bắt tay. Khi hai máy gặp nhau qua room trên
+// relay, relay gửi gói 1 byte mỗi giây cho máy đang chờ một mình; phải bỏ qua.
+func receivePlain(c *comm.Comm, wait time.Duration, limit int) ([]byte, error) {
+	deadline := time.Now().Add(wait)
+	for {
+		data, err := c.ReceiveWithDeadlineLimit(deadline, limit)
+		if err != nil || len(data) != 1 || data[0] != 1 {
+			return data, err
+		}
+	}
+}
+
+// dialHandshake: phía nối tới. Chờ máy kia trả lời tối đa wait. Lỗi thì người gọi
+// phải đóng conn.
+func dialHandshake(conn net.Conn, self, peer int, pairKey []byte, wait time.Duration) (*secureConn, error) {
 	c := comm.New(conn)
 	nonce := make([]byte, nonceSize)
 	if _, err := rand.Read(nonce); err != nil {
@@ -149,7 +166,7 @@ func dialHandshake(conn net.Conn, self, peer int, pairKey []byte) (*secureConn, 
 	if err := c.Send(append(hello, nonce...)); err != nil {
 		return nil, err
 	}
-	reply, err := c.ReceiveWithDeadlineLimit(time.Now().Add(handshakeTime), nonceSize)
+	reply, err := receivePlain(c, wait, nonceSize)
 	if err != nil {
 		return nil, err
 	}
@@ -169,10 +186,10 @@ func dialHandshake(conn net.Conn, self, peer int, pairKey []byte) (*secureConn, 
 
 // acceptHandshake: phía đang nghe. keyOf trả về khoá của cặp với máy id, hoặc
 // nil nếu không biết máy đó. Lỗi thì người gọi phải đóng conn.
-func acceptHandshake(conn net.Conn, self int, keyOf func(id int) []byte) (s *secureConn, peer int, err error) {
+func acceptHandshake(conn net.Conn, self int, keyOf func(id int) []byte, wait time.Duration) (s *secureConn, peer int, err error) {
 	c := comm.New(conn)
 	const helloSize = len(protocolName) + 8 + nonceSize
-	hello, err := c.ReceiveWithDeadlineLimit(time.Now().Add(handshakeTime), helloSize)
+	hello, err := receivePlain(c, wait, helloSize)
 	if err != nil {
 		return nil, 0, err
 	}

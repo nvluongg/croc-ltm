@@ -83,12 +83,12 @@ func handshake(a, b net.Conn, keyA, keyB []byte) (sa, sb *secureConn, errA, errB
 				return keyB
 			}
 			return nil
-		})
+		}, handshakeTime)
 		if errB != nil {
 			b.Close()
 		}
 	}()
-	sa, errA = dialHandshake(a, 1, 2, keyA)
+	sa, errA = dialHandshake(a, 1, 2, keyA, handshakeTime)
 	if errA != nil {
 		a.Close()
 	}
@@ -136,11 +136,11 @@ func TestHandshakeRejectsWrongTarget(t *testing.T) {
 	a, b := tcpPair(t)
 	key := PairKey(testMaster(t), 1, 3)
 	go func() {
-		if _, err := dialHandshake(a, 1, 3, key); err != nil {
+		if _, err := dialHandshake(a, 1, 3, key, handshakeTime); err != nil {
 			a.Close()
 		}
 	}()
-	if _, _, err := acceptHandshake(b, 2, func(int) []byte { return key }); !errors.Is(err, errAuth) {
+	if _, _, err := acceptHandshake(b, 2, func(int) []byte { return key }, handshakeTime); !errors.Is(err, errAuth) {
 		t.Errorf("lỗi %v", err)
 	}
 }
@@ -152,7 +152,7 @@ func TestHandshakeRejectsGarbage(t *testing.T) {
 		io.WriteString(a, "GET / HTTP/1.1\r\nHost: x\r\n\r\n")
 	}()
 	started := time.Now()
-	if _, _, err := acceptHandshake(b, 2, func(int) []byte { return make([]byte, KeySize) }); err == nil {
+	if _, _, err := acceptHandshake(b, 2, func(int) []byte { return make([]byte, KeySize) }, handshakeTime); err == nil {
 		t.Error("nhận dữ liệu rác")
 	}
 	if time.Since(started) > time.Second {

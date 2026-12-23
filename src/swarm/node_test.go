@@ -3,6 +3,7 @@ package swarm
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"runtime"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/schollz/croc/v11/src/comm"
 	"github.com/schollz/croc/v11/src/receivefs"
 	"golang.org/x/time/rate"
 )
@@ -21,6 +23,7 @@ import (
 var fastTuning = tuning{
 	pingEvery: 100 * time.Millisecond, readTimeout: 2 * time.Second, needAfter: 200 * time.Millisecond,
 	stale: 500 * time.Millisecond, stall: 2 * time.Second, retryMax: 300 * time.Millisecond,
+	endgame: 500 * time.Millisecond, relayWait: 2 * time.Second,
 }
 
 // testSwarm là một nhóm máy trên 127.0.0.1. Máy 0 là origin.
@@ -225,7 +228,7 @@ func TestDuplicateConnectionsCollapse(t *testing.T) {
 func TestBadPeerIsBanned(t *testing.T) {
 	g := newTestSwarm(t, oneFile(60), 4, func(id int, cfg *Config) {
 		if id == 1 {
-			cfg.tune.tamper = func(chunk int, data []byte) { data[len(data)/2] ^= 1 }
+			cfg.Tamper = func(chunk int, data []byte) { data[len(data)/2] ^= 1 }
 		}
 	})
 	g.connect()
@@ -384,11 +387,8 @@ func TestSilentPeerIsDropped(t *testing.T) {
 	g.nodes[1].Close()
 	copyChunks(t, g.stores[0], g.stores[1], allChunks(g.m))
 	block := make(chan struct{})
-	n, err := NewNode(Config{ID: 1, Store: g.stores[1], Listener: mustListen(t), tune: func() tuning {
-		tn := fastTuning
-		tn.tamper = func(int, []byte) { <-block }
-		return tn
-	}()})
+	n, err := NewNode(Config{ID: 1, Store: g.stores[1], Listener: mustListen(t), tune: fastTuning,
+		Tamper: func(int, []byte) { <-block }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -448,5 +448,128 @@ func TestRemovedPeerIsDisconnected(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("vẫn nối với %v", g.nodes[1].Stats().Connected)
 		}
+	}
+}
+
+// meetingPoint giả lập room trên relay của croc: người tới trước được gửi gói 1
+// byte đều đặn trong lúc chờ; đủ hai người thì nối thẳng hai kết nối.
+func meetingPoint(t *testing.T) func(ctx context.Context) (net.Conn, error) {
+	ln := mustListen(t)
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			first, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			second := make(chan net.Conn, 1)
+			go func() {
+				c, err := ln.Accept()
+				if err != nil {
+					first.Close()
+				}
+				second <- c
+			}()
+			var other net.Conn
+			for other == nil {
+				select {
+				case other = <-second:
+					if other == nil {
+						return
+					}
+				case <-time.After(20 * time.Millisecond):
+					_ = comm.New(first).Send([]byte{1})
+				}
+			}
+			go func() { _, _ = io.Copy(first, other); first.Close(); other.Close() }()
+			go func() { _, _ = io.Copy(other, first); first.Close(); other.Close() }()
+		}
+	}()
+	return func(ctx context.Context) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "tcp", ln.Addr().String())
+	}
+}
+
+// Máy 1 không nối thẳng được với ai, chỉ gặp origin qua relay.
+func TestNodesMeetThroughRelay(t *testing.T) {
+	g := newTestSwarm(t, oneFile(20), 3, nil)
+	relay := meetingPoint(t)
+	for id, n := range g.nodes {
+		var peers []Peer
+		for other, o := range g.nodes {
+			if other == id {
+				continue
+			}
+			p := Peer{ID: other, Origin: other == 0, Key: PairKey(g.master, id, other)}
+			switch {
+			case id != 1 && other != 1:
+				p.Addrs = []string{"127.0.0.1:" + strconv.Itoa(o.Port())}
+			case id == 0 || other == 0:
+				p.Relay = relay
+			}
+			peers = append(peers, p)
+		}
+		if err := n.SetPeers(peers); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g.wait(1, 2, 3)
+	if got := g.nodes[1].Stats().Connected; !slices.Equal(got, []int{0}) {
+		t.Errorf("máy 1 nối với %v, mong đợi chỉ origin", got)
+	}
+}
+
+// Cuối lần tải, vài chunk nằm ở một máy rất chậm: phải lấy từ máy khác, và máy
+// chậm được báo khỏi gửi.
+func TestEndgameAvoidsSlowPeer(t *testing.T) {
+	g := newTestSwarm(t, oneFile(12), 2, nil)
+	g.nodes[1].Close()
+	copyChunks(t, g.stores[0], g.stores[1], allChunks(g.m))
+	n, err := NewNode(Config{ID: 1, Store: g.stores[1], Listener: mustListen(t), tune: fastTuning,
+		Limiter: rate.NewLimiter(40<<10, 32<<10)}) // 40 KiB/s: mỗi chunk mất hơn 6 s
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(n.Close)
+	g.nodes[1] = n
+	started := time.Now()
+	g.connect()
+	g.wait(2)
+	if took := time.Since(started); took > 5*time.Second {
+		t.Errorf("mất %v, bị máy chậm kéo lại", took)
+	}
+	sent := n.Stats().Sent[2]
+	time.Sleep(1200 * time.Millisecond)
+	if later := n.Stats().Sent[2]; later > sent+3*pieceSize {
+		t.Errorf("máy chậm vẫn gửi tiếp %d byte sau khi được báo huỷ", later-sent)
+	}
+	if got := g.nodes[2].Stats().Connected; !slices.Contains(got, 1) {
+		t.Error("huỷ chunk không được làm đứt kết nối")
+	}
+}
+
+func TestAskStay(t *testing.T) {
+	var asked atomic.Int32
+	g := newTestSwarm(t, oneFile(1), 3, func(id int, cfg *Config) {
+		if id == 2 {
+			cfg.OnAskStay = func(peer int) bool { asked.Add(1); return peer == 1 }
+		}
+	})
+	g.connect()
+	g.wait(1, 2, 3)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	for len(g.nodes[1].Stats().Connected) < 3 || len(g.nodes[3].Stats().Connected) < 3 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !g.nodes[1].AskStay(ctx, 2) {
+		t.Error("máy 2 phải nhận lời máy 1")
+	}
+	if g.nodes[3].AskStay(ctx, 2) || g.nodes[1].AskStay(ctx, 3) || g.nodes[1].AskStay(ctx, 99) {
+		t.Error("nhận lời dù máy kia từ chối hoặc không tồn tại")
+	}
+	if asked.Load() != 2 {
+		t.Errorf("máy 2 được hỏi %d lần, mong đợi 2", asked.Load())
 	}
 }

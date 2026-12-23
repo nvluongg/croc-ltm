@@ -1,6 +1,9 @@
 package swarm
 
-import "math/rand/v2"
+import (
+	"math/rand/v2"
+	"slices"
+)
 
 // Picker quyết định máy này xin chunk nào, từ ai. Nó không biết gì về mạng hay
 // thời gian: node.go báo cho nó mọi việc xảy ra, rồi hỏi Pick.
@@ -20,7 +23,7 @@ type Picker struct {
 	rand       *rand.Rand
 
 	mine      *Bitfield
-	requested map[int]int // chunk → máy đang được xin
+	requested map[int][]int // chunk → các máy đang được xin (thường là một, xem PickAgain)
 	peers     map[int]*pickerPeer
 	holders   []int // holders[c]: số máy đang nối có chunk c
 }
@@ -36,7 +39,7 @@ type pickerPeer struct {
 func NewPicker(mine *Bitfield, maxPerPeer int, r *rand.Rand) *Picker {
 	return &Picker{
 		maxPerPeer: maxPerPeer, rand: r, mine: mine.Clone(),
-		requested: map[int]int{}, peers: map[int]*pickerPeer{}, holders: make([]int, mine.Len()),
+		requested: map[int][]int{}, peers: map[int]*pickerPeer{}, holders: make([]int, mine.Len()),
 	}
 }
 
@@ -58,10 +61,8 @@ func (p *Picker) RemovePeer(id int) {
 			p.holders[c]--
 		}
 	}
-	for c, from := range p.requested {
-		if from == id {
-			delete(p.requested, c)
-		}
+	for c := range p.requested {
+		p.unrequest(id, c)
 	}
 	delete(p.peers, id)
 }
@@ -76,37 +77,73 @@ func (p *Picker) PeerHas(id, c int) {
 // Requested ghi nhận đã xin chunk c từ máy id.
 func (p *Picker) Requested(id, c int) {
 	if peer := p.peers[id]; peer != nil {
-		p.requested[c] = id
+		p.requested[c] = append(p.requested[c], id)
 		peer.inflight++
 	}
 }
 
+// unrequest bỏ yêu cầu chunk c tới máy id. Trả về false nếu không có.
+func (p *Picker) unrequest(id, c int) bool {
+	asked := p.requested[c]
+	i := slices.Index(asked, id)
+	if i < 0 {
+		return false
+	}
+	if len(asked) == 1 {
+		delete(p.requested, c)
+	} else {
+		p.requested[c] = slices.Delete(asked, i, i+1)
+	}
+	p.peers[id].inflight--
+	return true
+}
+
 // RequestedFrom cho biết có đang xin chunk c từ máy id không.
 func (p *Picker) RequestedFrom(id, c int) bool {
-	from, ok := p.requested[c]
-	return ok && from == id
+	return slices.Contains(p.requested[c], id)
 }
 
 // Finished: yêu cầu chunk c tới máy id đã kết thúc. ok = false nghĩa là máy đó
 // không đưa được chunk, nên coi như nó không có.
 func (p *Picker) Finished(id, c int, ok bool) {
-	if !p.RequestedFrom(id, c) {
+	if !p.unrequest(id, c) {
 		return
 	}
-	delete(p.requested, c)
-	peer := p.peers[id]
-	peer.inflight--
 	if ok {
 		p.mine.Set(c)
-	} else if peer.have.Has(c) {
+	} else if peer := p.peers[id]; peer.have.Has(c) {
 		peer.have.Clear(c)
 		p.holders[c]--
 	}
 }
 
-// Got: đã có chunk c, không cần biết từ đâu. Yêu cầu đang chờ chunk đó (nếu có)
-// vẫn được tính cho tới khi Finished.
+// Got: đã có chunk c, không cần biết từ đâu.
 func (p *Picker) Got(c int) { p.mine.Set(c) }
+
+// CancelOthers bỏ mọi yêu cầu còn lại cho chunk c (đã nhận được rồi) và trả về
+// các máy đang được xin, để báo chúng khỏi gửi.
+func (p *Picker) CancelOthers(c int) []int {
+	others := slices.Clone(p.requested[c])
+	for _, id := range others {
+		p.unrequest(id, c)
+	}
+	return others
+}
+
+// PickAgain chọn chunk c cho lần xin THỨ HAI, từ một máy khác với máy đang được
+// xin (endgame). Dùng ở cuối lần tải, khi chỉ còn chờ vài chunk từ máy chậm.
+func (p *Picker) PickAgain(c int) (peer int, ok bool) {
+	asked := p.requested[c]
+	if len(asked) != 1 || p.mine.Has(c) {
+		return 0, false
+	}
+	first := p.peers[asked[0]]
+	full := first.inflight
+	first.inflight = p.maxPerPeer // tạm coi là đã đầy, để source chọn máy khác
+	id := p.source(c)
+	first.inflight = full
+	return id, id >= 0
+}
 
 // Inflight là tổng số chunk đang xin.
 func (p *Picker) Inflight() int { return len(p.requested) }
