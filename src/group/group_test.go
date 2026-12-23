@@ -624,7 +624,12 @@ func groupSecretsChild(t *testing.T) {
 
 	// Chế độ swarm: khóa gốc và khóa từng cặp máy cũng là bí mật.
 	swarmRun := runTestGroup(t, testGroupOptions{relayPass: relayPass, mode: modeSwarm, members: 3, corruptFirst: true, out: os.Stdout})
-	checkAllReceived(t, swarmRun)
+	// may-1 gian lận nên bị cấm khi có hai máy báo; nó có kịp nhận đủ trước đó hay
+	// không là tuỳ lúc. Chỉ các máy trung thực phải nhận đúng.
+	honest, result := swarmRun, *swarmRun.origin
+	result.Members, honest.outDirs = result.Members[1:], swarmRun.outDirs[1:]
+	honest.origin = &result
+	checkAllReceived(t, honest)
 	secrets = append(append(secrets, swarmRun.probeKey), swarmRun.swarmKeys...)
 
 	// File log không được chứa bí mật nào, kể cả mã nhóm (màn hình thì phải có
