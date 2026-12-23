@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"net"
 	"slices"
@@ -137,7 +138,7 @@ func NewNode(cfg Config) (*Node, error) {
 	ln := cfg.Listener
 	if ln == nil {
 		var err error
-		if ln, err = listen(); err != nil {
+		if ln, err = Listen(); err != nil {
 			return nil, err
 		}
 	}
@@ -161,7 +162,9 @@ func NewNode(cfg Config) (*Node, error) {
 	return n, nil
 }
 
-func listen() (net.Listener, error) {
+// Listen mở cổng nhận kết nối swarm trên mọi card mạng. Gọi trước NewNode khi cần
+// báo số cổng cho máy khác sớm hơn; kết nối tới sớm sẽ chờ tới khi có Node.
+func Listen() (net.Listener, error) {
 	for port := FirstPort; port <= LastPort; port++ {
 		if ln, err := net.Listen("tcp", ":"+strconv.Itoa(port)); err == nil {
 			return ln, nil
@@ -225,12 +228,8 @@ func (n *Node) Stats() Stats {
 		s.Connected = append(s.Connected, id)
 	}
 	slices.Sort(s.Connected)
-	for id, bytes := range n.received {
-		s.Received[id] = bytes
-	}
-	for id, bytes := range n.sent {
-		s.Sent[id] = bytes
-	}
+	maps.Copy(s.Received, n.received)
+	maps.Copy(s.Sent, n.sent)
 	return s
 }
 
