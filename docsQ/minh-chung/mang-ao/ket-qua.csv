@@ -1,0 +1,126 @@
+ca,che,ban_code,lan,giay,origin_gui_lan,dung,ghi_chu
+deu,par,moi,1,22.7,4.05,4/4,
+deu,par,moi,2,22.7,4.07,4/4,
+deu,par,moi,3,22.7,4.05,4/4,
+deu,p2p,moi,1,18.1,2.08,4/4,
+deu,p2p,moi,2,18.1,2.07,4/4,
+deu,p2p,moi,3,18.1,2.06,4/4,
+deu,swarm,moi,1,6.0,1.03,4/4,
+deu,swarm,moi,2,6.1,1.03,4/4,
+deu,swarm,moi,3,6.5,1.04,4/4,
+yeu,par,moi,1,33.8,6.12,6/6,
+yeu,par,moi,2,33.8,6.12,6/6,
+yeu,par,moi,3,33.7,6.21,6/6,
+yeu,p2p,moi,1,101.0,2.08,6/6,
+yeu,p2p,moi,2,101.7,3.10,6/6,
+yeu,p2p,moi,3,94.9,3.11,6/6,
+yeu,swarm,moi,1,27.2,1.45,6/6,
+yeu,swarm,moi,2,17.6,1.42,6/6,
+yeu,swarm,moi,3,16.3,1.39,6/6,
+yeu,swarm,moi,4,22.1,1.42,6/6,
+yeu,swarm,moi,5,17.0,1.48,6/6,
+yeu,swarm,moi,6,20.6,1.47,6/6,
+yeu,swarm,moi,7,19.9,1.44,6/6,
+yeu,swarm,moi,8,15.2,1.33,6/6,
+yeu,swarm,moi,9,17.0,1.32,6/6,
+yeu,swarm,moi,10,19.0,1.41,6/6,
+yeu,swarm,moi,11,18.0,1.41,6/6,
+yeu,swarm,moi,12,18.6,1.39,6/6,
+yeu,swarm,moi,13,15.5,1.37,6/6,
+yeu,swarm,moi,14,14.9,1.35,6/6,
+yeu,swarm,moi,15,17.3,1.43,6/6,
+yeu,swarm,moi,16,16.6,1.34,6/6,
+yeu,swarm,moi,17,18.2,1.46,6/6,
+yeu,swarm,moi,18,14.4,1.34,6/6,
+yeu,swarm,moi,19,16.1,1.36,6/6,
+yeu,swarm,moi,20,18.8,1.39,6/6,
+yeu,swarm,moi,21,15.1,1.36,6/6,
+yeu,swarm,moi,22,17.2,1.42,6/6,
+yeu,swarm,moi,23,17.0,1.45,6/6,
+yeu,swarm,moi,24,17.6,1.43,6/6,
+yeu,swarm,a21caed5,1,17.6,1.19,6/6,
+yeu,swarm,a21caed5,2,19.4,1.15,6/6,
+yeu,swarm,a21caed5,3,20.2,1.18,6/6,
+yeu,swarm,a21caed5,4,22.9,1.15,6/6,
+yeu,swarm,a21caed5,5,19.0,1.16,6/6,
+yeu,swarm,a21caed5,6,19.1,1.15,6/6,
+yeu,swarm,a21caed5,7,17.0,1.17,6/6,
+yeu,swarm,a21caed5,8,19.5,1.18,6/6,
+yeu,swarm,a21caed5,9,18.1,1.18,6/6,
+yeu,swarm,moi,1,10.7,1.18,6/6,máy yếu tự đặt --throttleUpload 200k
+yeu,swarm,moi,2,11.3,1.26,6/6,máy yếu tự đặt --throttleUpload 200k
+yeu,swarm,moi,3,10.7,1.24,6/6,máy yếu tự đặt --throttleUpload 200k
+yeu,swarm,moi,4,12.0,1.18,6/6,máy yếu tự đặt --throttleUpload 200k
+yeu,swarm,moi,5,11.3,1.19,6/6,máy yếu tự đặt --throttleUpload 200k
+yeu,swarm,moi,6,11.1,1.25,6/6,máy yếu tự đặt --throttleUpload 200k
+yeu,swarm,moi,7,12.6,1.23,6/6,máy yếu tự đặt --throttleUpload 200k
+yeu,swarm,moi,1,10.6,1.36,6/6,máy yếu tự đặt --throttleUpload 120k
+yeu,swarm,moi,2,12.0,1.35,6/6,máy yếu tự đặt --throttleUpload 120k
+yeu,swarm,moi,3,15.2,1.52,6/6,máy yếu tự đặt --throttleUpload 120k
+yeu,swarm,moi,4,12.1,1.36,6/6,máy yếu tự đặt --throttleUpload 120k
+yeu,swarm,moi,5,14.7,1.42,6/6,máy yếu tự đặt --throttleUpload 120k
+yeu,swarm,moi,6,13.1,1.32,6/6,máy yếu tự đặt --throttleUpload 120k
+yeu,swarm,moi,7,13.0,1.36,6/6,máy yếu tự đặt --throttleUpload 120k
+yeu,swarm,moi,1,12.8,1.43,6/6,máy yếu tự đặt --throttleUpload 50k
+yeu,swarm,moi,2,14.2,1.42,6/6,máy yếu tự đặt --throttleUpload 50k
+yeu,swarm,moi,3,13.0,1.43,6/6,máy yếu tự đặt --throttleUpload 50k
+yeu,swarm,moi,4,16.2,1.63,6/6,máy yếu tự đặt --throttleUpload 50k
+yeu,swarm,moi,5,8.5,1.20,6/6,máy yếu tự đặt --throttleUpload 50k
+yeu,swarm,moi,6,11.9,1.39,6/6,máy yếu tự đặt --throttleUpload 50k
+yeu,swarm,moi,7,14.6,1.41,6/6,máy yếu tự đặt --throttleUpload 50k
+yeu,swarm,moi,1,18.1,1.20,6/6,thử bộ đệm gửi 16384 byte (không dùng)
+yeu,swarm,moi,2,22.6,1.25,6/6,thử bộ đệm gửi 16384 byte (không dùng)
+yeu,swarm,moi,3,21.6,1.24,6/6,thử bộ đệm gửi 16384 byte (không dùng)
+yeu,swarm,moi,4,19.0,1.27,6/6,thử bộ đệm gửi 16384 byte (không dùng)
+yeu,swarm,moi,5,20.5,1.25,6/6,thử bộ đệm gửi 16384 byte (không dùng)
+yeu,swarm,moi,6,21.1,1.24,6/6,thử bộ đệm gửi 16384 byte (không dùng)
+yeu,swarm,moi,7,19.7,1.22,6/6,thử bộ đệm gửi 16384 byte (không dùng)
+yeu,swarm,moi,1,17.4,1.37,6/6,thử bộ đệm gửi 65536 byte (không dùng)
+yeu,swarm,moi,2,17.3,1.47,6/6,thử bộ đệm gửi 65536 byte (không dùng)
+yeu,swarm,moi,3,17.7,1.38,6/6,thử bộ đệm gửi 65536 byte (không dùng)
+yeu,swarm,moi,4,18.3,1.45,6/6,thử bộ đệm gửi 65536 byte (không dùng)
+yeu,swarm,moi,5,12.8,1.37,6/6,thử bộ đệm gửi 65536 byte (không dùng)
+yeu,swarm,moi,6,15.9,1.41,6/6,thử bộ đệm gửi 65536 byte (không dùng)
+yeu,swarm,moi,7,15.6,1.36,6/6,thử bộ đệm gửi 65536 byte (không dùng)
+4mang,par,moi,1,22.4,4.13,4/4,
+4mang,par,moi,2,22.4,4.13,4/4,
+4mang,par,moi,3,22.4,4.13,4/4,
+4mang,p2p,moi,1,17.3,2.05,4/4,
+4mang,p2p,moi,2,17.3,2.05,4/4,
+4mang,p2p,moi,3,17.3,2.05,4/4,
+4mang,swarm,moi,1,6.1,1.03,4/4,
+4mang,swarm,moi,2,14.7,1.03,4/4,
+4mang,swarm,moi,3,6.0,1.03,4/4,
+4mang,swarm,moi,4,6.0,1.03,4/4,
+4mang,swarm,moi,5,8.8,1.03,4/4,
+4mang,swarm,moi,6,5.9,1.03,4/4,
+4mang,swarm,moi,7,5.9,1.03,4/4,
+4mang,swarm,moi,8,6.0,1.03,4/4,
+4mang,swarm,moi,9,6.0,1.03,4/4,
+4mang,swarm,moi,10,6.0,1.03,4/4,
+4mang,swarm,moi,11,6.0,1.03,4/4,
+4mang,swarm,moi,12,6.1,1.03,4/4,
+4mang,swarm,moi,13,6.1,1.03,4/4,
+4mang,swarm,moi,14,5.9,1.03,4/4,
+4mang,swarm,moi,15,5.9,1.03,4/4,
+4mang,swarm,a21caed5,1,22.1,4.10,4/4,
+4mang,swarm,a21caed5,2,22.1,4.10,4/4,
+4mang,swarm,a21caed5,3,22.1,4.11,4/4,
+tre,par,moi,1,35.1,4.14,4/4,
+tre,par,moi,2,31.2,4.14,4/4,
+tre,par,moi,3,31.9,4.14,4/4,
+tre,p2p,moi,1,93.5,2.07,4/4,
+tre,p2p,moi,2,74.2,2.07,4/4,
+tre,p2p,moi,3,68.5,2.07,4/4,
+tre,swarm,moi,1,26.6,1.21,4/4,
+tre,swarm,moi,2,25.8,1.13,4/4,
+tre,swarm,moi,3,24.6,1.13,4/4,
+rut,par,moi,1,18.2,3.23,3/3,
+rut,par,moi,2,18.0,3.18,3/3,
+rut,par,moi,3,17.6,3.14,3/3,
+rut,p2p,moi,1,12.1,2.08,3/3,
+rut,p2p,moi,2,12.1,2.08,3/3,
+rut,p2p,moi,3,18.1,1.05,3/3,
+rut,swarm,moi,1,10.5,1.06,3/3,
+rut,swarm,moi,2,10.4,1.09,3/3,
+rut,swarm,moi,3,10.5,1.09,3/3,
