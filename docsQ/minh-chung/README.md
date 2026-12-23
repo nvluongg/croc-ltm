@@ -9,7 +9,9 @@
 | `bo-sung.sh` → `ket-qua-bo-sung.txt` | Hai người dùng cùng một mã trên croc gốc; đo lại `p2p` N = 10 |
 | `do-windows.ps1` → `ket-qua-windows.csv` | **Windows**, một máy: có và không giới hạn tốc độ, sau khi sửa L4. `ket-qua-windows-truoc-L4.csv`: không giới hạn, trước khi sửa |
 | `kich-ban-windows.ps1` → `kich-ban-windows.txt` | **Windows**: thư mục tên tiếng Việt, thoát sớm và tắt máy đột ngột, tải tiếp |
-| `mang-yeu-1.go.txt`, `mang-yeu-2.go.txt` → `mang-yeu.csv` | **Windows**, code thật của `src/swarm`: máy upload yếu và máy ở mạng khác nhau. `hien-tai` là code ở commit `a21caed5`; `ban-mau` là bản sửa thử, chưa nằm trong repo. Đã bỏ một loạt 18 lần đo bản mẫu, vì 6 tiến trình khởi động cùng lúc làm lần đầu của mỗi ca chậm thêm khoảng 11 s |
+| `mang-yeu.csv` | **Windows**, code thật của `src/swarm`: máy upload yếu và máy ở mạng khác nhau, **trước Phase 8** (`hien-tai` = commit `a21caed5`; `ban-mau` = bản sửa thử, không có trong repo). Đã bỏ một loạt 18 lần đo bản mẫu, vì 6 tiến trình khởi động cùng lúc làm lần đầu của mỗi ca chậm thêm khoảng 11 s |
+| `mang-yeu-sau-phase8.csv` | Như trên, **sau Phase 8**. Đo bằng `TestPerfUneven`, 5 ca chạy lệch nhau 3 s |
+| `ket-qua-windows-phase8.csv` | **Windows**, chương trình thật sau Phase 8: `swarm` có giới hạn 4M, `swarm` và `par` không giới hạn |
 | `log-trich.txt` | Trích log thật, đã che mã nhóm |
 | `mo-hinh/` → `mohinh.csv`, `mohinh-tinh-huong.csv` | **Mô hình** swarm và các cách khác. Không phải code croc |
 | `swarm-code.csv` | Code thật của `src/swarm` (có mã hoá), mọi máy trong một tiến trình. Chạy lại: đặt `SWARM_PERF=1` rồi `go test -run TestPerf -v ./src/swarm` |
@@ -34,18 +36,14 @@ Trên Windows (PowerShell, trong thư mục repo, sau `go build -o croc-nvl.exe 
 
 ```powershell
 .\docsQ\minh-chung\kich-ban-windows.ps1 -WorkDir D:\thu-swarm                                        # khoảng 1 phút
-.\docsQ\minh-chung\do-windows.ps1 -Csv kq.csv -WorkDir D:\thu-do -Che swarm,p2p -N 4,10 -Throttle 4M # khoảng 3 phút
-.\docsQ\minh-chung\do-windows.ps1 -Csv kq.csv -WorkDir D:\thu-do -Che seq,par,p2p,swarm -SizeMB 200  # khoảng 2 phút
+.\docsQ\minh-chung\do-windows.ps1 -Csv kq.csv -WorkDir D:\thu-do -Che "swarm,p2p" -N "4,10" -Throttle 4M # khoảng 3 phút
+.\docsQ\minh-chung\do-windows.ps1 -Csv kq.csv -WorkDir D:\thu-do -Che "seq,par,p2p,swarm" -SizeMB 200  # khoảng 2 phút
 ```
 
-Bài đo máy yếu (`mang-yeu.csv`), PowerShell:
+Bài đo máy yếu, PowerShell (khoảng 4 phút; thêm `$env:SWARM_CASE = "2 máy yếu"` để chỉ đo một ca):
 
 ```powershell
-Copy-Item docsQ\minh-chung\mang-yeu-1.go.txt src\swarm\mangyeu1_test.go
-Copy-Item docsQ\minh-chung\mang-yeu-2.go.txt src\swarm\mangyeu2_test.go
-go test -run 'TestHanChe$' -timeout 10m -v ./src/swarm                                   # máy yếu, 3-5 phút
-foreach ($k in "nay","noi","treo") { $env:HANCHE_CASE = $k; go test -count=1 -run 'TestKhacMang$' -v ./src/swarm }
-Remove-Item Env:HANCHE_CASE; Remove-Item src\swarm\mangyeu1_test.go, src\swarm\mangyeu2_test.go
+$env:SWARM_PERF = "1"; go test -count=1 -run 'TestPerfUneven$' -v ./src/swarm; Remove-Item Env:SWARM_PERF
 ```
 
 ## Giới hạn

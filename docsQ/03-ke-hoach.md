@@ -15,7 +15,7 @@
 | Commit nền | `88fe70a4` (croc 11.7.5 + `nvl-group`) |
 | Đã xong | Phase 0–5, và Phase 6 trừ bước 2–4 của việc 6.4 |
 | Lỗi đã sửa | L1, L2 (`c8302f7a`), L3 (`497c53fb`), L4 (`8fb84d71`) |
-| **Tiếp theo** | **[Phase 8](#phase-8-máy-mạng-yếu-không-kéo-chậm-cả-nhóm)**, việc 8.1. Lịch cả đợt ở [đầu phần 5B](#5b-kế-hoạch-tới-ngày-demo-phase-813) |
+| **Tiếp theo** | **[Phase 9](#phase-9-các-mạng-khác-nhau-chia-chunk-cho-nhau)**, việc 9.1. Lịch cả đợt ở [đầu phần 5B](#5b-kế-hoạch-tới-ngày-demo-phase-813) |
 | Đang chờ quyết định | Các mục ở [phần 8](#8-việc-cần-bạn-và-nhóm-chốt) |
 
 ### Bảng tiến độ
@@ -33,7 +33,7 @@ Ký hiệu: ✅ xong · 🔄 đang làm · ⬜ chưa làm · ⏸️ tạm hoãn
 | 5 | Xử lý lỗi, thoát sớm, tải tiếp | 4 | ✅ | `7ad0aa6e`, `d2b95bf8`, `cef5ac09` |
 | 6 | Log, report, đo đạc, thử trên nhiều laptop | 5 | 🔄 6.4: xong bước 1 (Windows), còn bước 2–4 | `795619f8`, `497c53fb`, `8fb84d71` |
 | 7 | Tuỳ chọn cũ: nối thẳng qua Internet, relay phát lại | 6 | ⏸️ không làm, lý do ở Phase 7 | |
-| 8 | Máy mạng yếu không kéo chậm cả nhóm | 6 | ⬜ | |
+| 8 | Máy mạng yếu không kéo chậm cả nhóm | 6 | ✅ | `d42f1396` và commit kế tiếp |
 | 9 | Các mạng khác nhau chia chunk cho nhau | 8 | ⬜ | |
 | 10 | Kiểm chứng: `-race`, mạng ảo Docker, laptop (gồm việc 6.4) | 8, 9 | ⬜ | |
 | 11 | Trang theo dõi trực tiếp | 9 | ⬜ | |
@@ -74,6 +74,7 @@ Mỗi phiên thêm **một dòng ở trên cùng**.
 
 | Ngày | Ai | Đã làm | Dừng ở đâu, lưu ý |
 |---|---|---|---|
+| 2026-12-23 | Claude | **Xong Phase 8**: xin chunk theo tốc độ từng máy, origin ưu tiên máy biết chia, `join --throttleUpload` | Làm tiếp Phase 9 |
 | 2026-12-23 | Claude | **Đọc lại toàn bộ swarm, tìm ra hai hạn chế nặng và đo được**: máy upload yếu kéo chậm cả nhóm (H1), các mạng khác nhau không chia chunk cho nhau (H2). Viết kế hoạch Phase 8–13 | Chưa sửa code. Bản mẫu cho Phase 8 đã thử ngoài repo, còn làm hỏng 2 test |
 | 2026-12-23 | Claude | **Xong bước 1 của việc 6.4: chạy được trên Windows 11.** Sửa L3, L4; sửa 4 test (xem 6.4); đo trên Windows, thử thư mục tiếng Việt, thoát sớm, tắt máy đột ngột, tải tiếp | Còn bước 2–4, cần người làm trên nhiều laptop. Một lần origin thoát chậm chưa rõ vì sao (xem 6.4). Chưa push |
 | 2026-12-23 | Claude | **Sửa L1, L2. Xong Phase 4, 5 và 6 (trừ 6.4)**: chạy được `croc group send --mode swarm`, gửi thư mục, thoát sớm, tải tiếp, qua relay giữa hai mạng; đo năm cách gửi bằng chương trình thật | Còn việc 6.4, cần người làm vì phải có nhiều máy. **Chưa chạy trên Windows lần nào** (mới biên dịch thử). Chưa push |
@@ -218,16 +219,16 @@ Mỗi khung sau đó có dạng `[seq: 8 byte][loại: 1 byte][nội dung]`, mã
 ### 4.6 Chọn chunk
 
 Người nhận lặp lại, giữ tối đa 8 yêu cầu đang chờ:
-1. Chỉ xét chunk mình chưa có và chưa xin.
+1. Chỉ xét chunk mình chưa có và chưa xin. Mỗi máy chỉ được xin số chunk nó gửi được trong khoảng 1 s, đo từ các chunk trước (Phase 8).
 2. Chọn chunk **hiếm nhất** trong số các máy nối thẳng. Bằng nhau thì chọn ngẫu nhiên, để mọi người không cùng xin một chunk.
-3. Lấy từ máy đang có ít yêu cầu nhất từ mình; ưu tiên thành viên hơn origin.
+3. Lấy từ máy có thời gian chờ ngắn nhất; ưu tiên thành viên hơn origin.
 4. Còn rất ít chunk thì xin cùng lúc từ hai máy (*endgame*, Phase 5).
 
 ### 4.7 Super-seeding
 
 Nếu origin nói thật là "tôi có đủ mọi chunk", ai cũng xin origin và origin phải upload nhiều lần. Vì vậy:
 - Origin chỉ **hé lộ** (gửi `HAVE`) cho mỗi người tối đa 4 chunk mà chưa ai có.
-- Người đó tải xong và báo `HAVE` thì origin hé lộ chunk tiếp theo.
+- Người đó tải xong và báo `HAVE` thì origin hé lộ chunk tiếp theo, trừ khi nó đang ôm nhiều chunk chưa chia cho ai (Phase 8).
 - Chunk đã hé lộ mà người giữ nó rớt mạng, và không còn ai có, thì hé lộ lại cho người khác.
 - "Chưa ai có" được tính **riêng cho từng cụm mạng**. Nếu không, khi cụm B đã đủ thì origin tưởng chunk nào cũng có người giữ và bỏ đói cụm A (test hai cụm: 14,5 s → khoảng 2 s sau khi sửa).
 - Máy nào kẹt (2 s không có gì để xin) thì gửi `NEED`, và được hé lộ cả chunk đã có người khác giữ.
@@ -585,23 +586,28 @@ Phần viết code không phải chỗ chậm. Chỗ chậm là hẹn đủ ngư
 
 ---
 
-### Phase 8: máy mạng yếu không kéo chậm cả nhóm
+### Phase 8: máy mạng yếu không kéo chậm cả nhóm ✅
 
 **Nguyên nhân** (đã đọc code và đo):
 1. `betterPeer` (`src/swarm/picker.go`) chọn máy theo số yêu cầu đang chờ, không theo tốc độ. Máy nhận xin tối đa 8 chunk cùng lúc, mỗi nguồn tối đa 4, nên hai máy yếu giữ được hết 8 chỗ.
 2. `Reveal` (`src/swarm/seeder.go`) giao chunk mới ngay khi máy đó **tải xong** chunk cũ. Máy tải nhanh nhưng upload yếu ôm nhiều chunk hiếm mà không chia kịp.
 3. `endgame` chỉ chạy khi còn chỗ xin trống. Tám chỗ bị giữ hết thì nó không cứu được.
 
-- [ ] 8.1 **Test trước, sửa sau.** Cho mô phỏng ở `sim_test.go` có tốc độ upload riêng từng máy, thêm các ca: 2/6 máy yếu, 3/6 máy yếu, một máy nhận yêu cầu mà không gửi gì. Đếm theo nhịp chứ không theo giây, để test không chập chờn. Test phải hỏng với code hiện tại.
-- [ ] 8.2 **Xin vừa sức từng máy** (`picker.go`): đo giây/chunk của từng nguồn (trung bình trượt), xin mỗi nguồn số chunk nó gửi được trong khoảng 1 s (từ 1 đến 4), chọn nguồn có thời gian chờ ngắn nhất.
-- [ ] 8.3 **Chỉ giao tiếp khi đã chia sẻ** (`seeder.go`): chunk vẫn chiếm chỗ của một máy cho tới khi có **máy khác** trong cụm cũng có nó. BitTorrent làm super-seeding theo cách này. Máy ở một mình trong cụm, hoặc đang gửi `NEED`, thì không áp dụng.
-- [ ] 8.4 **Không chờ máy im lặng:** chunk chờ quá lâu so với tốc độ của nguồn thì xin nguồn khác, kể cả khi chưa tới cuối. Máy bị ngắt vì im lặng thì khi nối lại chỉ được xin 1 chunk.
-- [ ] 8.5 **`croc group join --throttleUpload 256k`**: mỗi thành viên tự giới hạn upload của máy mình. Người dùng 4G cần nó, và nhờ nó mới đo được "một máy yếu" trên laptop thật. Lấy giá trị nhỏ hơn giữa giới hạn này và giới hạn của origin.
-- [ ] 8.6 Đưa hai bài đo ([mang-yeu-1.go.txt](minh-chung/mang-yeu-1.go.txt), [mang-yeu-2.go.txt](minh-chung/mang-yeu-2.go.txt)) vào `perf_test.go`, đo lại 3 lần mỗi ca, thêm vào `02-so-sanh.md`.
+- [x] 8.1 **Test trước, sửa sau.** Cho mô phỏng ở `sim_test.go` có tốc độ upload riêng từng máy, thêm các ca: 2/6 máy yếu, 3/6 máy yếu, một máy nhận yêu cầu mà không gửi gì. Đếm theo nhịp chứ không theo giây, để test không chập chờn. Test phải hỏng với code hiện tại.
+- [x] 8.2 **Xin vừa sức từng máy** (`picker.go`): đo giây/chunk của từng nguồn (trung bình trượt), xin mỗi nguồn số chunk nó gửi được trong khoảng 1 s (từ 1 đến 4), chọn nguồn có thời gian chờ ngắn nhất.
+- [x] 8.3 **Chỉ giao tiếp khi đã chia sẻ** (`seeder.go`): chunk vẫn chiếm chỗ của một máy cho tới khi có **máy khác** trong cụm cũng có nó. BitTorrent làm super-seeding theo cách này. Máy ở một mình trong cụm, hoặc đang gửi `NEED`, thì không áp dụng.
+- [x] 8.4 **Không chờ máy im lặng:** chunk chờ quá lâu so với tốc độ của nguồn thì xin nguồn khác, kể cả khi chưa tới cuối. Máy bị ngắt vì im lặng thì khi nối lại chỉ được xin 1 chunk.
+- [x] 8.5 **`croc group join --throttleUpload 256k`**: mỗi thành viên tự giới hạn upload của máy mình. Người dùng 4G cần nó, và nhờ nó mới đo được "một máy yếu" trên laptop thật. Lấy giá trị nhỏ hơn giữa giới hạn này và giới hạn của origin.
+- [x] 8.6 Đưa hai bài đo ([mang-yeu-1.go.txt](minh-chung/mang-yeu-1.go.txt), [mang-yeu-2.go.txt](minh-chung/mang-yeu-2.go.txt)) vào `perf_test.go`, đo lại 3 lần mỗi ca, thêm vào `02-so-sanh.md`.
 
-**Lưu ý từ bản mẫu:** 2 test có sẵn hỏng. `TestSeederRevealsEachChunkOnce` kiểm tra đúng luật cũ mà 8.3 cố ý thay, nên phải viết lại theo luật mới. `TestPickPrefersMembersOverOrigin` hỏng vì bản mẫu chỉ xin 2 chunk khi chưa biết tốc độ; ưu tiên sửa code để giữ nguyên test này.
+**Khác kế hoạch ban đầu:**
+- **8.3 không đo thời gian chia sẻ.** Bản đầu tiên giao chunk theo tốc độ chia đo được, và rơi vào vòng luẩn quẩn: chia chậm → được giao ít → origin ngồi không → cả nhóm chậm (nhóm toàn máy nhanh có lần mất 15 s thay vì 5 s). Bản dùng thật chỉ **so sánh** các máy với nhau: máy nào ôm nhiều chunk chưa chia hơn máy khác từ 2 trở lên thì phải nhường (`mustWait` trong `seeder.go`).
+- **Chỉ còn chờ máy chậm cũng tính là kẹt** (`OnlySlow`), nên máy đó gửi `NEED` cho origin. Trước đây các máy nhanh ngồi chờ khoảng 12 chunk cuối ở máy yếu trong khi origin rảnh.
+- Một chunk được đổi nguồn tối đa hai lần, vì lần đổi đầu có thể gặp đúng một máy chậm khác.
+- Giới hạn riêng (8.5) chỉ áp ở chế độ swarm. Ở `p2p`, origin tính hạn chờ mỗi lượt theo giới hạn chung nên sẽ huỷ lượt của máy tự giới hạn.
+- Không test cũ nào phải sửa điều kiện. Luật mới có test riêng: `TestSimWeakUploadersDoNotSlowEveryone`, `TestSlowPeersDoNotHoldEverySlot`, `TestPickFollowsSpeed`, `TestSeederPrefersPeersThatShare`, `TestSwarmMemberLimitsItself`.
 
-**Xong khi** (20 MiB, 4 MiB/s, máy yếu 0,25 MiB/s): 6 máy đều nhanh vẫn ≤ 5,5 s; 2/6 máy yếu trung bình ≤ 12 s; 3/6 máy yếu trung bình ≤ 15 s; origin upload ≤ 1,6 lần. Mọi test cũ của `src/swarm`, `src/group` qua, lặp 3 lần.
+**Kết quả** (trung bình 3 lần): đều nhanh 5,3 s; 2/6 máy yếu 11,1 s (trước: 46,4 s); 3/6 máy yếu 12,2 s; origin upload cao nhất 1,59 lần ở hai ca này, và 1,9 lần khi cả 6 máy cùng yếu. Test của `src/swarm`, `src/group` qua, lặp 3 lần.
 
 ---
 

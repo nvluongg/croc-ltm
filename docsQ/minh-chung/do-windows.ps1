@@ -1,6 +1,6 @@
 ﻿<#
   Đo `croc group` trên MỘT máy Windows bằng scripts\group\thu-1-may.ps1, ghi thêm vào file CSV.
-  Dùng:  .\docsQ\minh-chung\do-windows.ps1 -Csv kq.csv -WorkDir D:\thu-do -Che swarm,p2p -N 4,10 -Lan 3 -Throttle 4M
+  Dùng:  .\docsQ\minh-chung\do-windows.ps1 -Csv kq.csv -WorkDir D:\thu-do -Che "swarm,p2p" -N "4,10" -Lan 3 -Throttle 4M
   WorkDir bị xoá và tạo lại ở mỗi lần đo.
 #>
 param(

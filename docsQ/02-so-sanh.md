@@ -211,7 +211,21 @@ File 20 MiB. Origin và máy thường upload 4 MiB/s. Đo bằng code thật c�
 - **H1:** chỉ cần 2 trong 6 máy có upload yếu thì swarm **chậm hơn cả gửi lần lượt** (khoảng 30 s, tính theo công thức 6 × 20 ÷ 4).
 - **H2:** khi mỗi người ở một mạng thì swarm **không hơn `par`**.
 - "Lý tưởng" là số lớn hơn giữa *cỡ file ÷ upload của origin* và *tổng dữ liệu cần gửi ÷ tổng upload cả nhóm*.
-- Cả hai chưa sửa, cách sửa ở [03-ke-hoach.md, phần 5B](03-ke-hoach.md#5b-kế-hoạch-tới-ngày-demo-phase-813). Bản mẫu cho H1, chưa nằm trong code, đo được 10,8–13,8 s với 2 máy yếu (6 lần, hai loạt).
+
+**Sau khi sửa H1 (Phase 8) [M16]**, cùng máy, cùng cách đo, 3 lần mỗi ca:
+
+| Trường hợp | Trước | Sau | Origin upload sau khi sửa |
+|---|---:|---:|---:|
+| 6 máy nhận, đều 4 MiB/s | 5,2–5,3 s | 5,3 s | 1,00 lần |
+| 2 máy upload 0,25 MiB/s | 41,9–53,6 s | **10,5–12,2 s** | 1,2–1,3 lần |
+| 3 máy upload 0,25 MiB/s | 52,5 s; một lần quá 60 s | **10,2–14,1 s** | 1,3–1,6 lần |
+| Cả 6 máy upload 1 MiB/s | 18,9–19,3 s | **14,2–14,7 s** | **1,7–1,9 lần** |
+| 4 máy nhận, 1 máy upload 64 KiB/s | 13,7–16,1 s | **7,6–9,7 s** | 1,1 lần |
+
+- **Cái giá:** khi người nhận upload yếu, người gửi phải upload nhiều hơn 1 lần. Lúc đó origin đang rảnh, nên gửi lại vài chunk nhanh hơn là chờ máy yếu.
+- Vẫn còn cách lý tưởng khoảng 2 lần khi có 2 máy yếu.
+- **Không giới hạn tốc độ** thì không thấy khác: file 60 MiB, 40 lần mỗi bản, trung bình 0,33 s (cũ) và 0,29 s (mới). File 200 MiB hay khựng vì ổ đĩa: quá 0,9 s ở 4/22 lần với bản cũ và 10/22 lần với bản mới. Lúc khựng, mọi máy vẫn xin đủ 8 chunk và tổng tốc độ ghi đứng ở khoảng 120 MB/s, nên có vẻ là do ổ đĩa. Chưa chắc chắn hoàn toàn; đo trên nhiều laptop sẽ rõ hơn.
+- H2 sửa ở [Phase 9](03-ke-hoach.md#phase-9-các-mạng-khác-nhau-chia-chunk-cho-nhau).
 
 ### Tình huống khó, chỉ trên mô hình [M6]
 
@@ -238,7 +252,6 @@ File 20 MiB. Origin và máy thường upload 4 MiB/s. Đo bằng code thật c�
 | Chỉ 1 người nhận | Không có ai để chia sẻ | `croc send` |
 | **Mọi máy chung một wifi, không giới hạn tốc độ** | Wifi là môi trường dùng chung: mỗi bản sao giữa hai máy đi máy → router → máy, tốn sóng hai lần, **bất kể ai gửi**. Tổng lượng dữ liệu trên sóng gần như không đổi. *(Lý thuyết, chưa đo; cần nhiều laptop, việc 6.4)* | Swarm vẫn chạy đúng nhưng có thể không nhanh hơn |
 | Mọi người nhận upload rất yếu | Tổng upload cả nhóm nhỏ | Vẫn hơn gửi lần lượt, nhưng ít |
-| **Vài người nhận upload yếu** (hiện nay) | Máy khác xin chunk từ máy yếu rồi chờ (H1, [mục 5](#hai-hạn-chế-nặng-đo-ngày-2026-12-23-m15)) | `par`, cho tới khi xong Phase 8 |
 | **Mỗi người ở một mạng khác nhau** (hiện nay) | Các mạng chưa chia chunk cho nhau (H2) | Bằng `par`, cho tới khi xong Phase 9 |
 | File rất nhỏ | Thời gian bắt tay lớn hơn thời gian truyền | Bất kỳ |
 | Các máy không nối thẳng được với nhau | Không có đường để chia sẻ; mọi thứ qua relay | Swarm vẫn chạy (đã có test), nhưng không nhanh hơn `par` |
@@ -264,8 +277,9 @@ Khi demo trên wifi, dùng `--throttleUpload` để mô phỏng đường upload
 | M12 | Không giới hạn tốc độ | [khong-gioi-han.csv](minh-chung/khong-gioi-han.csv) | `khong-gioi-han.sh` |
 | M13 | Đo trên Windows | [ket-qua-windows.csv](minh-chung/ket-qua-windows.csv) | `do-windows.ps1` |
 | M14 | Thư mục, thoát sớm, tải tiếp trên Windows | [kich-ban-windows.txt](minh-chung/kich-ban-windows.txt) | `kich-ban-windows.ps1` |
-| M15 | Máy upload yếu, máy ở mạng khác nhau | [mang-yeu.csv](minh-chung/mang-yeu.csv) | Chép `mang-yeu-1.go.txt`, `mang-yeu-2.go.txt` thành file `_test.go` trong `src/swarm`, xem [README](minh-chung/README.md) |
+| M15 | Máy upload yếu, máy ở mạng khác nhau | [mang-yeu.csv](minh-chung/mang-yeu.csv) | `TestPerfUneven` trên commit `a21caed5` |
+| M16 | Như M15, sau Phase 8 | [mang-yeu-sau-phase8.csv](minh-chung/mang-yeu-sau-phase8.csv), [ket-qua-windows-phase8.csv](minh-chung/ket-qua-windows-phase8.csv) | `TestPerfUneven`, xem [README](minh-chung/README.md) |
 | M9 | Code thật `src/swarm`, có mã hoá, chưa ghép `croc group` | [swarm-code.csv](minh-chung/swarm-code.csv) | `$env:SWARM_PERF = "1"; go test -run TestPerf -v ./src/swarm` |
 | M7, M8 | Hai lỗi có sẵn L1, L2 (đã sửa) | [log-trich.txt](minh-chung/log-trich.txt) | Xem [kế hoạch](03-ke-hoach.md#lỗi-có-sẵn-cần-sửa) |
 
-Điều kiện đo (trừ M13, M14, M15): ngày 2026-12-23, một máy ảo Linux 2 nhân CPU, relay và mọi máy là các tiến trình trên cùng máy đó. croc build với thẻ `croc_no_tailcat`. `--throttleUpload 4M`.
+Điều kiện đo (trừ M13–M16): ngày 2026-12-23, một máy ảo Linux 2 nhân CPU, relay và mọi máy là các tiến trình trên cùng máy đó. croc build với thẻ `croc_no_tailcat`. `--throttleUpload 4M`.
