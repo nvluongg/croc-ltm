@@ -45,6 +45,9 @@ type Peer struct {
 	// của croc). CẢ HAI máy phải cùng gọi; trả về kết nối đã sẵn sàng để bắt tay.
 	// Dùng khi hai máy không nối thẳng được với nhau.
 	Relay func(ctx context.Context) (net.Conn, error)
+	// Group: các máy cùng Group nối thẳng được với nhau. Chỉ origin dùng, để hé lộ
+	// mỗi chunk một lần cho mỗi nhóm (Seeder).
+	Group int
 }
 
 // Config là các thiết lập của một Node.
@@ -271,6 +274,7 @@ func (n *Node) SetPeers(peers []Peer) error {
 		p, keep := wanted[id]
 		if keep && slices.Equal(p.Key, old.Key) && slices.Equal(p.Addrs, old.Addrs) &&
 			p.Origin == old.Origin && (p.Relay == nil) == (old.Relay == nil) {
+			old.Group = p.Group
 			delete(wanted, id) // không đổi gì
 			continue
 		}
@@ -288,6 +292,14 @@ func (n *Node) SetPeers(peers []Peer) error {
 		}
 		if p.Relay != nil {
 			n.wg.Go(func() { n.keepRelayed(ctx, p) })
+		}
+	}
+	if n.seeder != nil {
+		for id, p := range n.peers {
+			n.seeder.SetGroup(id, p.Group)
+		}
+		for _, p := range n.conns {
+			n.reveal(p, false) // nhóm đổi thì có thể có chunk mới để hé lộ
 		}
 	}
 	return nil
@@ -484,10 +496,13 @@ func (n *Node) attach(p *peerConn) bool {
 	p.lastPiece = time.Now()
 	n.picker.AddPeer(p.id, known.Origin)
 	if n.seeder != nil {
-		n.seeder.PeerJoined(p.id)
+		n.seeder.PeerJoined(p.id, n.peers[p.id].Group)
 		n.reveal(p, false)
 	} else {
 		p.enqueue(frameBitfield, n.cfg.Store.Have().Bytes())
+		// Bắt đầu tính giờ "không có gì để xin" ngay từ đây: origin có thể không hé
+		// lộ chunk nào vì các máy khác đã giữ đủ, và máy này phải tự gửi NEED.
+		n.fill()
 	}
 	return true
 }

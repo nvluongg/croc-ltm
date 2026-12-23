@@ -128,8 +128,8 @@ func wantReveal(t *testing.T, got []int, want ...int) {
 
 func TestSeederRevealsEachChunkOnce(t *testing.T) {
 	s := NewSeeder(5, 2, time.Minute)
-	s.PeerJoined(1)
-	s.PeerJoined(2)
+	s.PeerJoined(1, 0)
+	s.PeerJoined(2, 0)
 	wantReveal(t, s.Reveal(1, t0, false), 0, 1)
 	wantReveal(t, s.Reveal(1, t0, false)) // cửa sổ đã đầy
 	wantReveal(t, s.Reveal(2, t0, false), 2, 3)
@@ -142,8 +142,8 @@ func TestSeederRevealsEachChunkOnce(t *testing.T) {
 
 func TestSeederRevealsAgainAfterLoss(t *testing.T) {
 	s := NewSeeder(3, 3, time.Minute)
-	s.PeerJoined(1)
-	s.PeerJoined(2)
+	s.PeerJoined(1, 0)
+	s.PeerJoined(2, 0)
 	wantReveal(t, s.Reveal(1, t0, false), 0, 1, 2)
 	s.PeerHas(1, 0)
 	s.PeerHas(2, 0) // chunk 0 có hai máy giữ
@@ -154,10 +154,35 @@ func TestSeederRevealsAgainAfterLoss(t *testing.T) {
 	wantReveal(t, s.Reveal(1, t0, false)) // đã rớt
 }
 
+// Hai cụm mạng không nối được với nhau: mỗi cụm được hé lộ đủ mọi chunk một lần.
+func TestSeederServesEachGroup(t *testing.T) {
+	s := NewSeeder(3, 3, time.Minute)
+	s.PeerJoined(1, 0)
+	s.PeerJoined(2, 1)
+	wantReveal(t, s.Reveal(1, t0, false), 0, 1, 2)
+	for c := range 3 {
+		s.PeerHas(1, c)
+	}
+	wantReveal(t, s.Reveal(2, t0, false), 0, 1, 2)
+	s.PeerHas(2, 0)
+	// Biết thêm là hai máy nối được với nhau: gộp thành một nhóm, máy 3 mới vào
+	// không được hé lộ gì vì trong nhóm đã có người giữ.
+	s.SetGroup(2, 0)
+	s.PeerJoined(3, 0)
+	wantReveal(t, s.Reveal(3, t0, false))
+	// Tách ra lại thì nhóm của máy 2 còn thiếu chunk 1 và 2, nhưng máy 2 đang tải.
+	s.SetGroup(2, 1)
+	s.SetGroup(3, 1)
+	wantReveal(t, s.Reveal(3, t0, false))
+	s.PeerLeft(2)
+	wantReveal(t, s.Reveal(3, t0, false), 0, 1, 2)
+	s.SetGroup(9, 1) // máy lạ: bỏ qua
+}
+
 func TestSeederHelpsStuckPeer(t *testing.T) {
 	s := NewSeeder(4, 2, 10*time.Second)
-	s.PeerJoined(1)
-	s.PeerJoined(2)
+	s.PeerJoined(1, 0)
+	s.PeerJoined(2, 0)
 	wantReveal(t, s.Reveal(1, t0, false), 0, 1)
 	wantReveal(t, s.Reveal(2, t0, true), 2, 3) // còn chunk mới thì ưu tiên chunk mới
 	s.PeerHas(1, 0)
@@ -170,6 +195,6 @@ func TestSeederHelpsStuckPeer(t *testing.T) {
 	wantReveal(t, s.Reveal(2, t0.Add(10500*time.Millisecond), true), 1)
 	wantReveal(t, s.Reveal(2, t0.Add(10600*time.Millisecond), true)) // không lặp lại
 	// Máy 3 cũng kẹt: chunk 0 và 1 máy 2 đang tải thì chờ, lấy chunk khác trước.
-	s.PeerJoined(3)
+	s.PeerJoined(3, 0)
 	wantReveal(t, s.Reveal(3, t0.Add(10600*time.Millisecond), true), 2, 3)
 }

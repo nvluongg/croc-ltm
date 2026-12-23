@@ -196,6 +196,18 @@ func TestIsolatedNodeStillFinishes(t *testing.T) {
 	}
 }
 
+// Máy 2 chỉ nối được với origin, và vào khi máy 1 đã giữ đủ mọi chunk. Origin
+// không hé lộ gì cho nó lúc đầu, nên nó phải tự báo là đang kẹt.
+func TestIsolatedNodeJoinsAfterOthersFinish(t *testing.T) {
+	g := newTestSwarm(t, oneFile(8), 1, nil)
+	g.connect()
+	g.wait(1)
+	g.add(2, nil)
+	g.reach = func(from, to int) bool { return from == 0 || to == 0 }
+	g.connect()
+	g.wait(2)
+}
+
 // Hai máy cùng nối tới nhau thì cuối cùng chỉ còn một kết nối, do máy có ID nhỏ
 // hơn mở, và cả hai phía cùng thấy như vậy.
 func TestDuplicateConnectionsCollapse(t *testing.T) {

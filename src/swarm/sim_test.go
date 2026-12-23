@@ -45,7 +45,7 @@ func newSim(t *testing.T, members, chunks int) *sim {
 func (s *sim) join(id int) {
 	s.online[id] = true
 	s.pickers[id].AddPeer(0, true)
-	s.seeder.PeerJoined(id)
+	s.seeder.PeerJoined(id, 0)
 	for other := 1; other < len(s.online); other++ {
 		if other == id || !s.online[other] || !s.connected(id, other) {
 			continue

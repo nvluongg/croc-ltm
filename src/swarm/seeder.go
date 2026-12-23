@@ -13,12 +13,21 @@ import "time"
 // chunk, hoặc chunk đã hé lộ cho một máy quá chậm. Khi đó máy bị kẹt gửi tin
 // NEED và origin hé lộ thêm cho nó (tham số need của Reveal).
 //
+// Các máy được chia thành nhóm nối thẳng được với nhau (cụm LAN). Một chunk chỉ
+// coi là "đã có người giữ" với những máy cùng nhóm: mỗi nhóm nhận riêng một lần.
+//
 // Không dùng được từ nhiều goroutine nếu không có khoá bên ngoài.
 type Seeder struct {
 	window int           // số chunk đã hé lộ mà một máy chưa tải xong
 	stale  time.Duration // hé lộ quá lâu mà chưa tải xong thì được hé lộ cho máy khác
 
-	peers   map[int]*seedPeer
+	chunks int
+	peers  map[int]*seedPeer
+	groups map[int]*seedGroup
+}
+
+// seedGroup đếm theo từng nhóm máy nối thẳng được với nhau.
+type seedGroup struct {
 	holders []int // holders[c]: số máy đang nối đã có chunk c
 	pending []int // pending[c]: số máy đang nối được hé lộ c mà chưa tải xong
 	// next: mọi chunk trước vị trí này đều đã có người giữ hoặc đang được tải,
@@ -27,6 +36,7 @@ type Seeder struct {
 }
 
 type seedPeer struct {
+	group    int
 	have     *Bitfield
 	revealed map[int]time.Time // chunk đã hé lộ mà chưa tải xong → lúc hé lộ
 }
@@ -34,15 +44,44 @@ type seedPeer struct {
 // NewSeeder tạo bộ hé lộ cho chunks chunk.
 func NewSeeder(chunks, window int, stale time.Duration) *Seeder {
 	return &Seeder{
-		window: window, stale: stale, peers: map[int]*seedPeer{},
-		holders: make([]int, chunks), pending: make([]int, chunks),
+		window: window, stale: stale, chunks: chunks,
+		peers: map[int]*seedPeer{}, groups: map[int]*seedGroup{},
 	}
 }
 
-// PeerJoined: vừa nối được với máy id.
-func (s *Seeder) PeerJoined(id int) {
+func (s *Seeder) group(id int) *seedGroup {
+	g := s.groups[id]
+	if g == nil {
+		g = &seedGroup{holders: make([]int, s.chunks), pending: make([]int, s.chunks)}
+		s.groups[id] = g
+	}
+	return g
+}
+
+// PeerJoined: vừa nối được với máy id, thuộc nhóm group.
+func (s *Seeder) PeerJoined(id, group int) {
 	s.PeerLeft(id)
-	s.peers[id] = &seedPeer{have: NewBitfield(len(s.holders)), revealed: map[int]time.Time{}}
+	s.peers[id] = &seedPeer{group: group, have: NewBitfield(s.chunks), revealed: map[int]time.Time{}}
+}
+
+// SetGroup chuyển máy id sang nhóm khác, khi biết thêm ai nối được với ai.
+func (s *Seeder) SetGroup(id, group int) {
+	peer := s.peers[id]
+	if peer == nil || peer.group == group {
+		return
+	}
+	s.PeerLeft(id)
+	s.peers[id] = peer
+	peer.group = group
+	g := s.group(group)
+	for c := range peer.revealed {
+		g.pending[c]++
+	}
+	for c := range s.chunks {
+		if peer.have.Has(c) {
+			g.holders[c]++
+		}
+	}
 }
 
 // PeerLeft: mất kết nối với máy id. Chunk mà chỉ nó giữ, hoặc chỉ nó đang tải,
@@ -53,24 +92,25 @@ func (s *Seeder) PeerLeft(id int) {
 		return
 	}
 	delete(s.peers, id)
+	g := s.group(peer.group)
 	for c := range peer.revealed {
-		s.pending[c]--
-		s.checkFresh(c)
+		g.pending[c]--
+		g.checkFresh(c)
 	}
-	for c := range s.holders {
+	for c := range s.chunks {
 		if peer.have.Has(c) {
-			s.holders[c]--
-			s.checkFresh(c)
+			g.holders[c]--
+			g.checkFresh(c)
 		}
 	}
 }
 
-// fresh: chưa máy nào có chunk c và chưa máy nào đang tải nó.
-func (s *Seeder) fresh(c int) bool { return s.holders[c] == 0 && s.pending[c] == 0 }
+// fresh: trong nhóm chưa máy nào có chunk c và chưa máy nào đang tải nó.
+func (g *seedGroup) fresh(c int) bool { return g.holders[c] == 0 && g.pending[c] == 0 }
 
-func (s *Seeder) checkFresh(c int) {
-	if s.fresh(c) {
-		s.next = min(s.next, c)
+func (g *seedGroup) checkFresh(c int) {
+	if g.fresh(c) {
+		g.next = min(g.next, c)
 	}
 }
 
@@ -80,10 +120,11 @@ func (s *Seeder) PeerHas(id, c int) {
 	if peer == nil || !peer.have.Set(c) {
 		return
 	}
-	s.holders[c]++
+	g := s.group(peer.group)
+	g.holders[c]++
 	if _, ok := peer.revealed[c]; ok {
 		delete(peer.revealed, c)
-		s.pending[c]--
+		g.pending[c]--
 	}
 }
 
@@ -98,27 +139,28 @@ func (s *Seeder) Reveal(id int, now time.Time, need bool) []int {
 	if peer == nil {
 		return nil
 	}
+	g := s.group(peer.group)
 	var chunks []int
 	reveal := func(c int) {
 		peer.revealed[c] = now
-		s.pending[c]++
+		g.pending[c]++
 		chunks = append(chunks, c)
 	}
-	for ; s.next < len(s.holders) && len(peer.revealed) < s.window; s.next++ {
-		if s.fresh(s.next) {
-			reveal(s.next)
+	for ; g.next < s.chunks && len(peer.revealed) < s.window; g.next++ {
+		if g.fresh(g.next) {
+			reveal(g.next)
 		}
 	}
 	if !need {
 		return chunks
 	}
-	for c := 0; c < len(s.holders) && len(peer.revealed) < s.window; c++ {
+	for c := 0; c < s.chunks && len(peer.revealed) < s.window; c++ {
 		if _, already := peer.revealed[c]; already || peer.have.Has(c) {
 			continue
 		}
 		// Có máy khác đang tải c thì chờ: rất có thể sắp lấy được từ máy đó. Nếu
 		// không, hai máy cùng kẹt sẽ cùng tải một chunk từ origin.
-		if s.pending[c] == 0 && s.holders[c] > 0 || s.stuck(c, now) {
+		if g.pending[c] == 0 && g.holders[c] > 0 || s.stuck(peer.group, c, now) {
 			reveal(c)
 		}
 	}
@@ -126,10 +168,10 @@ func (s *Seeder) Reveal(id int, now time.Time, need bool) []int {
 }
 
 // stuck: chunk c đã hé lộ từ lâu cho mọi máy đang giữ lời hứa mà chưa ai xong.
-func (s *Seeder) stuck(c int, now time.Time) bool {
+func (s *Seeder) stuck(group, c int, now time.Time) bool {
 	var newest time.Time
 	for _, peer := range s.peers {
-		if at, ok := peer.revealed[c]; ok && at.After(newest) {
+		if at, ok := peer.revealed[c]; ok && peer.group == group && at.After(newest) {
 			newest = at
 		}
 	}
