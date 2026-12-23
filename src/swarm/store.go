@@ -30,6 +30,9 @@ const (
 	haveName = "have" // file lưu bitfield, xem resume.go
 	partPerm = fs.FileMode(0o600)
 	dirPerm  = fs.FileMode(0o755)
+	// sparseFrom: file tạm từ cỡ này trở lên mới đánh dấu sparse (setSparse). File
+	// nhỏ thì phần số 0 phải ghi thêm không đáng kể.
+	sparseFrom = 16 << 20
 )
 
 // Store đọc và ghi chunk trên ổ đĩa.
@@ -128,6 +131,9 @@ func (s *Store) prepareParts() error {
 		}
 		info, err := f.Stat()
 		if err == nil && info.Size() != entry.Size {
+			if entry.Size >= sparseFrom {
+				setSparse(f, true) // phải trước khi đặt kích thước
+			}
 			err = f.Truncate(entry.Size)
 		}
 		if err = errors.Join(err, f.Close()); err != nil {

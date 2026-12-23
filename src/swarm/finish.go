@@ -39,6 +39,11 @@ func (s *Store) Finish(ctx context.Context, overwrite bool) error {
 			}
 		}
 	}
+	for i := range s.m.Files {
+		if err := s.clearSparse(i); err != nil {
+			return err
+		}
+	}
 	for _, dir := range s.m.EmptyDirs {
 		if err := s.root.MkdirAll(dir, dirPerm); err != nil {
 			return err
@@ -77,6 +82,18 @@ func (s *Store) checkFile(ctx context.Context, i int) error {
 		}
 		return nil
 	})
+}
+
+// clearSparse bỏ dấu sparse, vì vài chương trình không nhận file sparse. Windows
+// ghi hết dữ liệu xuống ổ trong lúc này nên có thể lâu; vì vậy làm riêng, không
+// làm trong publish, để máy khác vẫn lấy được chunk.
+func (s *Store) clearSparse(i int) error {
+	s.moving.RLock()
+	defer s.moving.RUnlock()
+	if s.moved[i] || s.m.Files[i].Size < sparseFrom {
+		return nil
+	}
+	return s.withFile(i, func(f *os.File) error { setSparse(f, false); return nil })
 }
 
 // contextReader dừng việc đọc khi ctx bị huỷ.
