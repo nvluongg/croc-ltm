@@ -12,6 +12,8 @@
 | `mang-yeu.csv` | **Windows**, code thật của `src/swarm`: máy upload yếu và máy ở mạng khác nhau, **trước Phase 8** (`hien-tai` = commit `a21caed5`; `ban-mau` = bản sửa thử, không có trong repo). Đã bỏ một loạt 18 lần đo bản mẫu, vì 6 tiến trình khởi động cùng lúc làm lần đầu của mỗi ca chậm thêm khoảng 11 s |
 | `mang-yeu-sau-phase8.csv` | Như trên, **sau Phase 8**. Đo bằng `TestPerfUneven`, 5 ca chạy lệch nhau 3 s |
 | `nhieu-mang.csv` | **Windows**, `croc group` thật với relay trong tiến trình test: người nhận ở nhiều mạng. `54ba0f47` = trước Phase 9, `5599651d` = sau. Hai bản đo cùng lúc, mỗi ca 3 lần |
+| [`mang-ao/`](mang-ao/README.md) → `mang-ao/ket-qua.csv` | Chương trình thật trên **mạng ảo trong Docker**: NAT, tốc độ, độ trễ, mất gói, rút mạng. Đã bỏ một loạt đo vì chạy 9 container cùng lúc |
+| `thoat-cham.csv` | **Windows**: 300 lần đo thời gian người gửi thoát hẳn sau khi bàn giao |
 | `ket-qua-windows-phase8.csv` | **Windows**, chương trình thật sau Phase 8: `swarm` có giới hạn 4M, `swarm` và `par` không giới hạn |
 | `log-trich.txt` | Trích log thật, đã che mã nhóm |
 | `mo-hinh/` → `mohinh.csv`, `mohinh-tinh-huong.csv` | **Mô hình** swarm và các cách khác. Không phải code croc |

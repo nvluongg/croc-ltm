@@ -224,6 +224,7 @@ File 20 MiB. Origin và máy thường upload 4 MiB/s. Đo bằng code thật c�
 
 - **Cái giá:** khi người nhận upload yếu, người gửi phải upload nhiều hơn 1 lần. Lúc đó origin đang rảnh, nên gửi lại vài chunk nhanh hơn là chờ máy yếu.
 - Vẫn còn cách lý tưởng khoảng 2 lần khi có 2 máy yếu.
+- **Kết quả này chỉ đúng khi máy yếu tự giới hạn upload trong chương trình.** Đường truyền nghẽn thật thì lợi ích nhỏ hơn nhiều, xem [M18](#mạng-ảo-có-router-nat-đo-ngày-2026-12-24-m18).
 - **Không giới hạn tốc độ** thì không thấy khác: file 60 MiB, 40 lần mỗi bản, trung bình 0,33 s (cũ) và 0,29 s (mới). File 200 MiB hay khựng vì ổ đĩa: quá 0,9 s ở 4/22 lần với bản cũ và 11/22 lần với bản mới. Lúc khựng, mọi máy vẫn xin đủ 8 chunk và tổng tốc độ ghi đứng ở khoảng 120 MB/s, nên có vẻ là do ổ đĩa. Chưa chắc chắn hoàn toàn; đo trên nhiều laptop sẽ rõ hơn.
 
 **Sau khi sửa H2 (Phase 9) [M17].** File 20 MiB, mỗi máy upload 4 MiB/s, 3 lần mỗi ca. Lần này đo cả `croc group` (mã nhóm, probe, relay thật), mọi máy và relay trong một tiến trình trên Windows. "Khác mạng" là giả lập: chặn không cho hai máy nối thẳng.
@@ -239,6 +240,39 @@ File 20 MiB. Origin và máy thường upload 4 MiB/s. Đo bằng code thật c�
 - **Ca cuối không nhanh hơn.** Người gửi vẫn upload hai bản: một trong LAN, một ra ngoài. Ngoài thực tế bản trong LAN không tốn đường Internet, nhưng `--throttleUpload` tính chung cả hai.
 - **2 mạng × 3 máy** nhanh hơn ít, vì hai mạng chỉ nối nhau qua một cặp đại diện.
 - Relay chạy trên cùng máy nên không có độ trễ và giới hạn băng thông của relay công cộng. Bốn laptop dùng bốn hotspot vẫn phải đo thật (10.4, lần e).
+
+### Mạng ảo có router NAT, đo ngày 2026-12-24 [M18]
+
+Chương trình thật trên mạng giả lập trong Docker: mỗi máy có địa chỉ IP riêng, mỗi LAN có router NAT riêng, tốc độ upload đặt ở **card mạng** chứ không dùng `--throttleUpload`. File 20 MiB, upload 32 Mbit/s (4 MB/s). Mọi lần đều đúng SHA-256. Mô tả mạng và cách chạy: [mang-ao/README.md](minh-chung/mang-ao/README.md).
+
+| Ca | `par` | `p2p` | `swarm` | Người gửi upload (`swarm`) |
+|---|---:|---:|---:|---:|
+| 4 người nhận, cùng LAN | 22,7 s | 18,1 s | **6,2 s** | 1,03 lần |
+| 4 người nhận, mỗi người một mạng | 22,4 s | 17,3 s | **6,0 s** (15 lần; hai lần lệch: 8,8 và 14,7 s) | 1,03 lần |
+| 6 người nhận, 2 máy chỉ upload 2 Mbit/s | 33,8 s | 99,2 s | **17,8 s** (24 lần, 14,4–27,2) | 1,40 lần |
+| Trễ 100 ms khứ hồi, mất 1 % gói | 32,7 s | 78,7 s | **25,7 s** | 1,16 lần |
+| Rút mạng một máy sau 2 s, tính 3 máy còn lại | 17,9 s | 14,1 s | **10,5 s** | 1,08 lần |
+
+Mỗi ô 3 lần nếu không ghi khác; số là trung bình, riêng ca 4 mạng của `swarm` là trung vị.
+
+**So với bản trước Phase 8–9** (`a21caed5`), cùng mạng ảo:
+- **Phase 9 được xác nhận:** 4 mạng từ 22,1 s xuống 6,0 s, người gửi upload từ 4,10 xuống 1,03 lần.
+- **Phase 8 thì gần như không nhanh hơn ở đây:** 19,2 s (9 lần) xuống 17,8 s (24 lần), khác hẳn mức 42–54 s xuống 10–12 s ở M16.
+
+**Vì sao khác M16:** ở M16 máy yếu bị giới hạn *trong chương trình*, còn ở đây bị nghẽn *ở đường truyền*. Khi đường upload bị làm đầy, các gói xác nhận (ACK) của TCP cũng kẹt trong đó, nên tốc độ **tải xuống** của máy yếu tụt theo. Kiểm tra bằng `iperf3`, không dính tới croc: máy có upload 2 Mbit/s tải xuống được 30,5 Mbit/s khi upload rảnh, và chỉ **2,9 Mbit/s** khi upload đầy.
+
+**Cách khắc phục đã đo:** máy mạng yếu chạy `croc group join --throttleUpload` khoảng 80 % tốc độ upload thật.
+
+| Máy yếu (upload thật khoảng 240 KB/s) đặt | Cả nhóm xong sau (7 lần) |
+|---|---:|
+| không đặt | 17,8 s |
+| `200k` | **11,4 s** (10,7–12,6) |
+| `120k` | 13,0 s |
+| `50k` | 13,0 s |
+
+- Giảm bộ đệm gửi của hệ điều hành cũng đã thử, không giúp gì, nên không đưa vào code.
+- `p2p` rất chậm ở ca máy yếu, vì có lượt giao cả file cho một máy yếu gửi tiếp.
+- Mạng ảo giống **nối dây qua switch**, không nói lên điều gì về wifi.
 
 ### Tình huống khó, chỉ trên mô hình [M6]
 
@@ -293,7 +327,8 @@ Khi demo trên wifi, dùng `--throttleUpload` để mô phỏng đường upload
 | M15 | Máy upload yếu, máy ở mạng khác nhau | [mang-yeu.csv](minh-chung/mang-yeu.csv) | `TestPerfUneven` trên commit `a21caed5` |
 | M16 | Như M15, sau Phase 8 | [mang-yeu-sau-phase8.csv](minh-chung/mang-yeu-sau-phase8.csv), [ket-qua-windows-phase8.csv](minh-chung/ket-qua-windows-phase8.csv) | `TestPerfUneven`, xem [README](minh-chung/README.md) |
 | M17 | Người nhận ở nhiều mạng, trước và sau Phase 9 | [nhieu-mang.csv](minh-chung/nhieu-mang.csv) | `TestPerfNetworks`, xem [README](minh-chung/README.md) |
+| M18 | Mạng ảo có NAT, 5 ca, 3 chế độ | [ket-qua.csv](minh-chung/mang-ao/ket-qua.csv) | [mang-ao/README.md](minh-chung/mang-ao/README.md) |
 | M9 | Code thật `src/swarm`, có mã hoá, chưa ghép `croc group` | [swarm-code.csv](minh-chung/swarm-code.csv) | `$env:SWARM_PERF = "1"; go test -run TestPerf -v ./src/swarm` |
 | M7, M8 | Hai lỗi có sẵn L1, L2 (đã sửa) | [log-trich.txt](minh-chung/log-trich.txt) | Xem [kế hoạch](03-ke-hoach.md#lỗi-có-sẵn-cần-sửa) |
 
-Điều kiện đo (trừ M13–M17): ngày 2026-12-23, một máy ảo Linux 2 nhân CPU, relay và mọi máy là các tiến trình trên cùng máy đó. croc build với thẻ `croc_no_tailcat`. `--throttleUpload 4M`.
+Điều kiện đo (trừ M13–M18): ngày 2026-12-23, một máy ảo Linux 2 nhân CPU, relay và mọi máy là các tiến trình trên cùng máy đó. croc build với thẻ `croc_no_tailcat`. `--throttleUpload 4M`.

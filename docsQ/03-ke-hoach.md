@@ -9,13 +9,13 @@
 
 | Mục | Giá trị |
 |---|---|
-| Cập nhật lần cuối | 2026-12-23 |
-| Nhánh làm việc | `feat/swarm` (đã push tới `a21caed5`; các commit sau đó mới có trên máy) |
+| Cập nhật lần cuối | 2026-12-24 |
+| Nhánh làm việc | `feat/swarm` (đã push tới `31ad2161`; các commit sau đó mới có trên máy) |
 | **Ngày demo** | **Chủ nhật 10/01/2027.** Ngừng thêm tính năng từ tối 03/01 |
 | Commit nền | `88fe70a4` (croc 11.7.5 + `nvl-group`) |
 | Đã xong | Phase 0–5, 8, 9; Phase 6 trừ bước 2–4 của việc 6.4 |
 | Lỗi đã sửa | L1, L2 (`c8302f7a`), L3 (`497c53fb`), L4 (`8fb84d71`) |
-| **Tiếp theo** | **[Phase 10](#phase-10-kiểm-chứng)**: việc 10.1 (`-race` trong Docker) và 10.2, chưa bắt đầu; nhóm đo laptop lần 1 (10.4) ngày 26–27/12. Lịch cả đợt ở [đầu phần 5B](#5b-kế-hoạch-tới-ngày-demo-phase-813) |
+| **Tiếp theo** | **Nhóm đo laptop lần 1 ngày 26–27/12** ([6.4](#64-việc-tiếp-theo-thử-trên-windows-và-nhiều-laptop), 10.4, 10.5). Ngày 28/12 chốt 10.6 rồi làm [Phase 11](#phase-11-trang-theo-dõi-trực-tiếp). Lịch cả đợt ở [đầu phần 5B](#5b-kế-hoạch-tới-ngày-demo-phase-813) |
 | Đang chờ quyết định | Các mục ở [phần 8](#8-việc-cần-bạn-và-nhóm-chốt) |
 
 ### Bảng tiến độ
@@ -35,7 +35,7 @@ Ký hiệu: ✅ xong · 🔄 đang làm · ⬜ chưa làm · ⏸️ tạm hoãn
 | 7 | Tuỳ chọn cũ: nối thẳng qua Internet, relay phát lại | 6 | ⏸️ không làm, lý do ở Phase 7 | |
 | 8 | Máy mạng yếu không kéo chậm cả nhóm | 6 | ✅ | `d42f1396`, `5b526c40` |
 | 9 | Các mạng khác nhau chia chunk cho nhau | 8 | ✅ | `94da13cd`, `5599651d` |
-| 10 | Kiểm chứng: `-race`, mạng ảo Docker, laptop (gồm việc 6.4) | 8, 9 | ⬜ | |
+| 10 | Kiểm chứng: `-race`, mạng ảo Docker, laptop (gồm việc 6.4) | 8, 9 | 🔄 xong 10.1–10.3 và công cụ cho 10.5; còn đo laptop | xem `git log` |
 | 11 | Trang theo dõi trực tiếp | 9 | ⬜ | |
 | 12 | Mở lại nhóm khi người gửi hỏng hoặc đã thoát | 9 | ⬜ | |
 | 13 | Tài liệu, tập demo, vấn đáp | 10, 11 | ⬜ | |
@@ -74,6 +74,7 @@ Mỗi phiên thêm **một dòng ở trên cùng**.
 
 | Ngày | Ai | Đã làm | Dừng ở đâu, lưu ý |
 |---|---|---|---|
+| 2026-12-24 | Claude | **Xong 10.1–10.3**: `-race` sạch (sửa một chỗ tranh `os.Stderr` ở `par`, `p2p`); tìm ra vì sao người gửi thoát chậm; mạng ảo có NAT trong Docker. Thêm lệnh đo multicast | Mạng ảo xác nhận Phase 9, nhưng cho thấy Phase 8 **chỉ có lợi rõ khi máy yếu tự đặt `--throttleUpload`** |
 | 2026-12-23 | Claude | **Xong Phase 9**: đại diện các mạng gặp nhau qua relay, mỗi chunk chỉ ra Internet một lần. 4 mạng: 19 s → 4,1 s. Sửa `thu-1-may.ps1` cho đường dẫn có dấu cách | Chưa push. Tiếp theo là Phase 10. Phải build lại exe trước buổi đo laptop |
 | 2026-12-23 | Claude | **Xong Phase 8**: xin chunk theo tốc độ từng máy, origin ưu tiên máy biết chia, `join --throttleUpload` | Làm tiếp Phase 9 |
 | 2026-12-23 | Claude | **Đọc lại toàn bộ swarm, tìm ra hai hạn chế nặng và đo được**: máy upload yếu kéo chậm cả nhóm (H1), các mạng khác nhau không chia chunk cho nhau (H2). Viết kế hoạch Phase 8–13 | Chưa sửa code. Bản mẫu cho Phase 8 đã thử ngoài repo, còn làm hỏng 2 test |
@@ -479,7 +480,7 @@ Các test này qua 3 lần liên tiếp với `-race`.
 | `TestGroupNoSecretsOnScreen` | Đòi cả máy gian lận nhận đủ file, trong khi nó có thể bị cấm trước đó. Phần kiểm tra lộ bí mật giữ nguyên |
 | `TestSwarmHoldersAskToLeave` | Chờ `origin.Run` trả về rồi mới nhấn Enter. Giờ nhấn khi máy nhận đã biết người gửi thoát |
 
-- **Chưa rõ:** 1 lần trong hơn 200 lần chạy kịch bản này, có vẻ `origin.Run` trả về chậm hơn 1,7 s sau khi đã ngắt mọi máy (suy ra từ log); một lần khác đo được 135 ms trong `originSwarm.close`. Không ảnh hưởng dữ liệu, người gửi chỉ thoát muộn hơn. Gặp lại thì chụp stack lúc đó.
+- **Người gửi có lần thoát chậm khoảng 1,7 s:** đã tìm ra, là chờ ghi file log xuống ổ đĩa đang khựng. Xem việc 10.2.
 
 **Bước 2, chuẩn bị mỗi laptop (khoảng 10 phút, một lần):**
 
@@ -517,6 +518,16 @@ Máy L là người gửi và chạy relay. N là số máy nhận (2–4).
 | c | Dây qua switch, nếu có | `… --mode swarm --log-dir logs\lap-c .\thu-200MB.bin` | Trường hợp lý thuyết có lợi nhất |
 | d | Wifi chung | `--expect` bằng N − 1, `--mode swarm --throttleUpload 2M --leave-when-safe --log-dir logs\lap-d .\thu-50MB.bin`; máy cuối vào sau 15 s | Origin thoát rồi máy muộn vẫn xong (chỉ swarm, 1 lần) |
 | e | Hai mạng khác nhau, nếu có | Mọi máy `Remove-Item Env:CROC_RELAY` để dùng relay công khai; `--mode swarm --throttleUpload 1M --log-dir logs\lap-e .\thu-50MB.bin` | Đi qua relay |
+| f | Wifi chung | Như lần a. **Một máy nhận** thêm `--throttleUpload 256k` vào lệnh `join` của nó | Một máy mạng yếu có kéo chậm cả nhóm không? |
+
+**Đo multicast (việc 10.5, khoảng 5 phút, wifi chung).** Mọi máy nhận chạy lệnh đầu trước, rồi L chạy lệnh sau:
+```powershell
+.\croc-nvl.exe group multicast listen     # máy nhận; tự dừng 15 s sau khi hết gói
+.\croc-nvl.exe group multicast send       # L: phát 1, 4, 10, 20 MiB/s, mỗi mức 5 s
+```
+Chụp màn hình L và mọi máy nhận. Máy nào chọn nhầm card mạng thì thêm `--ip <IP wifi của máy đó>` ngay sau chữ `multicast`.
+
+**Máy dùng 4G hoặc wifi yếu:** nên thêm `--throttleUpload` khoảng 80 % tốc độ upload thật vào lệnh `join`, nếu không chính máy đó sẽ tải xuống rất chậm ([M18](02-so-sanh.md#mạng-ảo-có-router-nat-đo-ngày-2026-12-24-m18)).
 
 Ước tính cho lần a với N = 4: `swarm` khoảng 25 s, `p2p` khoảng 75 s. Đây là **ước tính** từ công thức, không phải số đo.
 
@@ -529,7 +540,7 @@ Một lần hỏng thì chạy lại lần đó; `report` không tính lần h�
 
 **Bước 4, ghi kết quả:**
 ```powershell
-foreach ($p in "a","b","c","d","e") { if (Test-Path "logs\lap-$p") { "## Lần $p"; .\croc-nvl.exe group report --md --detail "logs\lap-$p" } } | Out-File -Encoding utf8 ket-qua-laptop.md
+foreach ($p in "a","b","c","d","e","f") { if (Test-Path "logs\lap-$p") { "## Lần $p"; .\croc-nvl.exe group report --md --detail "logs\lap-$p" } } | Out-File -Encoding utf8 ket-qua-laptop.md
 ```
 Đưa `ket-qua-laptop.md` cho phiên AI sau, kèm: số máy, wifi 2,4 hay 5 GHz (hoặc loại switch), máy nào cách xa router. Việc của phiên đó: thêm bảng riêng "nhiều laptop" vào [02-so-sanh.md](02-so-sanh.md) mục 5 (không thay bảng cũ), lưu số liệu thô vào `docsQ/minh-chung/` sau khi bỏ địa chỉ IP, sửa mục 0 và mục 6 theo kết quả thật. Swarm không nhanh hơn ở trường hợp nào thì ghi rõ trường hợp đó. Xong thì đánh dấu việc 6.4 và hỏi trước khi bắt đầu Phase 7.
 
@@ -555,15 +566,15 @@ Số đo H1, H2 ở [02-so-sanh.md, mục 5](02-so-sanh.md#hai-hạn-chế-nặn
 
 | # | Hạn chế | Mức | Giải quyết | Kết quả mong đợi |
 |---|---|---|---|---|
-| H1 | Vài máy upload yếu kéo chậm cả nhóm: 5 s → 42–54 s | **Nặng** | Phase 8 | Khoảng 2 lần thời gian lý tưởng |
+| H1 | Vài máy upload yếu kéo chậm cả nhóm: 5 s → 42–54 s | **Nặng** | Phase 8 | Khoảng 2 lần thời gian lý tưởng; **chỉ đạt khi máy yếu tự đặt `--throttleUpload`** (10.3) |
 | H2 | Các máy ở mạng khác nhau không chia chunk cho nhau; người gửi upload lại cho **từng mạng** | **Nặng**: kịch bản demo (a) dùng 4 mạng | Phase 9 | Người gửi upload khoảng 1 lần |
 | H3 | Chưa có số đo trên nhiều máy thật | **Nặng** | Phase 10 | Bảng số đo từ 3–5 laptop |
 | H4 | Wifi chung, không giới hạn tốc độ: có thể không nhanh hơn `par` | Vừa, giới hạn vật lý | Đo ở 10.5, rồi quyết định 10.6 | Có số thật; làm UDP multicast nếu đáng |
 | H5 | Không nhìn thấy swarm đang chạy thế nào | Vừa | Phase 11 | Trang web trực tiếp |
 | H6 | Người gửi tắt đột ngột hoặc đã thoát thì nhóm không nhận thêm ai, thiếu chunk thì dừng | Vừa | Phase 12 | Mở lại nhóm với **cùng mã**, ai đủ dữ liệu cũng làm được |
-| H7 | Chưa chạy lại `-race` sau Phase 4–6 | Vừa | 10.1 | Không có cảnh báo |
+| H7 | Chưa chạy lại `-race` sau Phase 4–6 | Vừa | 10.1 ✅ | Không có cảnh báo nào từ code của nhóm |
 | H8 | Tài liệu demo và build chưa có swarm | Nhẹ | Phase 13 | |
-| H9 | Origin có lần thoát chậm, chưa rõ vì sao | Nhẹ | 10.2 | Tìm ra, hoặc ghi rõ đã thử bao nhiêu lần |
+| H9 | Origin có lần thoát chậm | Nhẹ | 10.2 ✅ | Do ổ đĩa, không phải lỗi logic |
 | H10 | Hai người cùng bịa có thể làm một người bị cấm oan | Nhẹ | **Chấp nhận**, ghi vào phần vấn đáp | Người có mã nhóm là người được mời; dữ liệu của người khác vẫn đúng |
 
 ### Lịch
@@ -612,6 +623,8 @@ Phần viết code không phải chỗ chậm. Chỗ chậm là hẹn đủ ngư
 
 **Kết quả** (trung bình 3 lần): đều nhanh 5,3 s; 2/6 máy yếu 11,1 s (trước: 46,4 s); 3/6 máy yếu 12,2 s; origin upload cao nhất 1,59 lần ở hai ca này, và 1,9 lần khi cả 6 máy cùng yếu. Test của `src/swarm`, `src/group` qua, lặp 3 lần.
 
+**Bổ sung 24/12:** các số trên đo khi máy yếu bị giới hạn trong chương trình. Trên mạng ảo, nơi đường truyền nghẽn thật, Phase 8 chỉ giảm từ 19,2 xuống 17,8 s; máy yếu tự đặt `--throttleUpload` thì còn 11,4 s. Lý do và số đo ở việc 10.3.
+
 ---
 
 ### Phase 9: các mạng khác nhau chia chunk cho nhau ✅
@@ -642,11 +655,17 @@ Phần viết code không phải chỗ chậm. Chỗ chậm là hẹn đủ ngư
 
 ### Phase 10: kiểm chứng
 
-- [ ] 10.1 **`-race`**: chạy trong Docker bằng image `golang` (có sẵn gcc; máy Windows và WSL ở đây đều chưa có gcc). Chạy `go test -race ./src/swarm ./src/group`, lặp 3 lần.
-- [ ] 10.2 **H9:** lặp kịch bản thoát sớm 300 lần; lần nào `origin.Run` trả về chậm hơn 1 s thì tự ghi stack mọi goroutine.
-- [ ] 10.3 **Mạng ảo bằng Docker**: mỗi máy một container có IP riêng, dùng `tc` để đặt tốc độ, độ trễ, tỉ lệ mất gói. Việc đầu tiên là thử xem Docker Desktop trên máy này có cho dùng `tc netem` không; không được thì bỏ mục này. Các ca: đều nhau; 2 máy yếu; 4 mạng tách nhau; trễ 100 ms và mất 1 % gói; rút mạng một máy. Lưu script để ai cũng chạy lại được. **Không** dùng nó để kết luận về wifi, vì nó không mô phỏng sóng dùng chung.
+- [x] 10.1 **`-race`** trong Docker, lặp 3 lần: `src/swarm` không có cảnh báo nào. `src/group` có 4 loại, **không loại nào ở phần swarm**:
+  - *Tranh `os.Stderr`* ở `par` và `p2p`: tuỳ chọn `Quiet` của croc thay `os.Stderr` mỗi lần tạo phiên, mà nhóm chạy nhiều phiên cùng lúc. **Đã sửa** trong `src/group/crocrun.go` (`silenceCroc`), không đụng lõi croc.
+  - *Ba loại có sẵn ở croc gốc và thư viện* (`saferith`, `peerdiscovery`, `redactError`): bỏ qua, lý do từng cái ở [race-bo-qua.txt](../scripts/group/race-bo-qua.txt).
+  - Chạy lại: `powershell -ExecutionPolicy Bypass -File .\scripts\group\race.ps1` (cần Docker, khoảng 3 phút).
+- [x] 10.2 **H9:** chạy 300 lần ([thoat-cham.csv](minh-chung/thoat-cham.csv)): trung bình 15 ms, lâu nhất 578 ms, không lần nào quá 1 s. Chụp stack 14 lần quá 60 ms: 13 lần đang chờ **ghi hoặc đóng file log** (`eventlog.go`), lần còn lại đã xong khi chụp. Lần 1,7 s trước đây nhiều khả năng cũng vậy, vì ổ SSD này có lúc khựng nhiều giây (L4), nhưng không tái hiện được đúng mức đó. **Không sửa:** trước khi thoát vẫn phải chờ log ghi xong.
+- [x] 10.3 **Mạng ảo bằng Docker** ([script](minh-chung/mang-ao/README.md), [kết quả M18](02-so-sanh.md#mạng-ảo-có-router-nat-đo-ngày-2026-12-24-m18)). Khác kế hoạch: mọi máy ở chung một container, mỗi máy một network namespace, nhờ vậy có được router NAT thật. Kết quả:
+  - Swarm nhanh nhất ở cả 5 ca. Phase 9 được xác nhận: 4 mạng từ 22,1 xuống 6,0 s.
+  - **Phase 8 gần như không nhanh hơn khi đường truyền nghẽn thật.** Upload đầy làm ACK của TCP bị kẹt, nên máy yếu tải xuống chậm. Máy yếu tự đặt `--throttleUpload` khoảng 80 % thì từ 17,8 còn 11,4 s.
+  - *Còn có thể làm (chưa làm, cần nhóm đồng ý):* tự đo upload của máy và tự giới hạn, để người dùng khỏi phải đặt tay.
 - [ ] 10.4 **Laptop lần 1** (người làm): theo [6.4](#64-việc-tiếp-theo-thử-trên-windows-và-nhiều-laptop), lần a, b, d, e; có switch thì thêm c. Thêm **lần f**: như lần a, nhưng một máy nhận chạy `--throttleUpload 256k`. Lần e giờ là ca quan trọng, vì nó kiểm tra Phase 9.
-- [ ] 10.5 **Đo thử UDP multicast** trong cùng buổi: chương trình nhỏ, một máy phát, các máy khác đếm số gói nhận được ở vài tốc độ. Mất khoảng 10 phút.
+- [ ] 10.5 **Đo thử UDP multicast** trong cùng buổi. Công cụ đã có: lệnh ẩn `croc group multicast listen` và `send` (`src/group/multicast.go`), cách chạy ở bước 3 của 6.4. Thử sơ bộ trên một laptop, qua wifi ở nhà: yêu cầu 10 và 20 MiB/s nhưng card wifi chỉ phát được khoảng 3,5–3,7 MiB/s.
 - [ ] 10.6 **Quyết định về H4 (28/12).** Trên wifi, mỗi bản sao giữa hai máy phải đi qua router, nên càng nhiều người nhận càng tốn sóng, bất kể ai gửi. Muốn vượt giới hạn này thì phải phát **một lần cho mọi người cùng nghe**, tức UDP multicast.
   - *Chỉ làm khi* 10.5 cho thấy multicast nhanh hơn swarm ở lần b ít nhất 2 lần, và mất gói dưới 5 %. Nhiều router phát multicast ở tốc độ rất thấp, nên khả năng không đạt là đáng kể.
   - *Nếu làm:* origin phát mỗi chunk một lần bằng multicast, mã hoá bằng khoá nhóm. Chunk nào thiếu gói thì xin lại qua swarm như bình thường; SHA-256 từng chunk đã có sẵn để kiểm tra. Tắt mặc định, bật bằng cờ.
