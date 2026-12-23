@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"math/rand/v2"
 	"net"
 	"slices"
@@ -131,7 +132,7 @@ type Node struct {
 	banned   map[int]bool
 	picker   *Picker
 	seeder   *Seeder   // nil nếu không phải origin
-	idle     time.Time // từ lúc nào không có gì để xin; zero = đang tải
+	idle     time.Time // bị kẹt từ lúc nào (updateIdle); zero = đang tải
 	lastNeed time.Time // lần gần nhất gửi NEED
 	received map[int]int64
 	sent     map[int]int64
@@ -298,9 +299,7 @@ func (n *Node) SetPeers(peers []Peer) error {
 		for id, p := range n.peers {
 			n.seeder.SetGroup(id, p.Group)
 		}
-		for _, p := range n.conns {
-			n.reveal(p, false) // nhóm đổi thì có thể có chunk mới để hé lộ
-		}
+		n.revealAll() // nhóm đổi thì có thể có chunk mới để hé lộ
 	}
 	return nil
 }
@@ -526,9 +525,7 @@ func (n *Node) detach(p *peerConn) {
 	n.forget(p)
 	if n.seeder != nil {
 		// Chunk mà chỉ máy vừa rớt giữ phải được hé lộ lại cho máy khác.
-		for _, other := range n.conns {
-			n.reveal(other, false)
-		}
+		n.revealAll()
 	}
 	n.fill()
 }
@@ -546,11 +543,17 @@ func (n *Node) fill() {
 		}
 		n.request(id, chunk)
 	}
+	n.updateIdle(time.Now())
+}
+
+// updateIdle: máy này có đang kẹt không, tức không xin được gì, hoặc chỉ còn chờ
+// các máy rất chậm. Kẹt đủ lâu thì watch gửi NEED cho origin. Người gọi giữ mu.
+func (n *Node) updateIdle(now time.Time) {
 	switch {
-	case n.picker.Inflight() > 0 || n.picker.mine.Full():
+	case n.picker.mine.Full() || !n.picker.OnlySlow():
 		n.idle = time.Time{}
 	case n.idle.IsZero():
-		n.idle = time.Now()
+		n.idle = now
 	}
 }
 
@@ -566,10 +569,23 @@ func (n *Node) request(id, chunk int) {
 	p.enqueueChunk(frameRequest, chunk)
 }
 
-// reveal cho máy p biết thêm vài chunk (chỉ origin). Người gọi giữ mu.
-func (n *Node) reveal(p *peerConn, need bool) {
-	for _, chunk := range n.seeder.Reveal(p.id, time.Now(), need) {
+// reveal cho máy p biết thêm vài chunk (chỉ origin), trả về số chunk. Người gọi giữ mu.
+func (n *Node) reveal(p *peerConn, need bool) int {
+	chunks := n.seeder.Reveal(p.id, time.Now(), need)
+	for _, chunk := range chunks {
 		p.enqueueChunk(frameHave, chunk)
+	}
+	return len(chunks)
+}
+
+// revealAll xét lại mọi máy. Máy được ưu tiên đã đầy chỗ thì tới lượt máy đang phải
+// chờ, nên lặp tới khi không hé lộ thêm được gì. Người gọi giữ mu.
+func (n *Node) revealAll() {
+	for more := true; more; {
+		more = false
+		for _, p := range n.conns {
+			more = n.reveal(p, false) > 0 || more
+		}
 	}
 }
 
@@ -586,7 +602,8 @@ func (n *Node) onHave(p *peerConn, chunks []int) {
 		}
 	}
 	if n.seeder != nil {
-		n.reveal(p, false)
+		// Máy p vừa có chunk của máy khác thì máy khác đó cũng được hé lộ tiếp.
+		n.revealAll()
 		return
 	}
 	n.fill()
@@ -660,6 +677,9 @@ func (n *Node) onChunk(p *peerConn, chunk int, data []byte) error {
 		// Kết nối vừa bị thay thế: chunk đã ghi rồi nên vẫn phải ghi nhận.
 		n.picker.Got(chunk)
 	} else {
+		now := time.Now()
+		n.picker.Measured(p.id, now.Sub(p.waitingSince(p.askedAt[chunk])).Seconds())
+		p.lastChunk = now
 		delete(p.askedAt, chunk)
 		n.picker.Finished(p.id, chunk, true)
 	}
@@ -735,13 +755,44 @@ func (n *Node) watch() {
 func (n *Node) checkTimers(now time.Time) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	for id, p := range n.conns {
+		for _, at := range p.askedAt {
+			n.picker.StillWaiting(id, now.Sub(p.waitingSince(at)).Seconds())
+		}
+	}
+	n.updateIdle(now)
 	if !n.idle.IsZero() && now.Sub(n.idle) >= n.tune.needAfter {
 		n.askOrigin(now)
 	}
+	n.moveFromSlowPeers(now)
 	n.endgame(now)
 	for id, p := range n.conns {
 		if n.picker.peers[id].inflight > 0 && now.Sub(p.lastPiece) >= n.tune.stall {
 			p.close() // detach sẽ xin lại các chunk đó từ máy khác
+		}
+	}
+}
+
+// moveFromSlowPeers: chunk đang chờ một máy chậm mà máy khác đưa được nhanh hơn hẳn
+// thì xin thêm từ máy đó; chunk nào tới trước thì lấy, bên kia được báo huỷ. Khác
+// endgame ở chỗ không đợi tới cuối lần tải. Người gọi giữ mu.
+func (n *Node) moveFromSlowPeers(now time.Time) {
+	for chunk, asked := range n.picker.requested {
+		// Mọi máy đang được xin chunk này đều phải chậm: có khi đã chuyển một lần
+		// nhưng lại gặp một máy chậm khác.
+		waited, fastest := time.Duration(math.MaxInt64), math.Inf(1)
+		for _, id := range asked {
+			waited = min(waited, now.Sub(n.conns[id].askedAt[chunk]))
+			fastest = min(fastest, n.picker.slowness[id])
+		}
+		if waited < n.tune.endgame/3 {
+			continue
+		}
+		other, ok := n.picker.PickAgain(chunk)
+		// Phải nhanh hơn ít nhất hai lần, vì phần máy chậm đã gửi sẽ bị bỏ; khi mọi
+		// máy cùng chậm như nhau thì xin lại chỉ tốn thêm. Máy chưa đo thì cứ thử.
+		if ok && 2*n.picker.waitFor(other) < fastest {
+			n.request(other, chunk)
 		}
 	}
 }

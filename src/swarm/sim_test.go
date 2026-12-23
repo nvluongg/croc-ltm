@@ -17,22 +17,31 @@ type sim struct {
 	online    []bool
 	connected func(a, b int) bool
 	speed     func(id int) int // số chunk tải được mỗi nhịp
-	sent      []int            // số chunk mỗi máy đã upload
-	now       time.Time
-	starving  []int // số nhịp liên tiếp không có gì để xin
-	queue     [][]transfer
+	// upload: số chunk máy id gửi được mỗi nhịp (0 = nhận yêu cầu mà không gửi gì).
+	upload   func(id int) float64
+	credit   []float64            // phần upload chưa dùng hết của mỗi máy
+	last     map[[2]int]time.Time // {từ, tới} → lúc giao chunk gần nhất
+	slots    int                  // xin tối đa bao nhiêu chunk cùng lúc; 0 = hai lần tốc độ tải
+	sent     []int                // số chunk mỗi máy đã upload
+	now      time.Time
+	starving []int // số nhịp liên tiếp không có gì để xin
+	queue    [][]transfer
 }
 
 const (
 	simWindow  = 4
 	simPerTick = 8
 	simNeed    = 4 // kẹt chừng này nhịp thì gửi NEED
+	// simTick: một nhịp bằng bao nhiêu giây, để tính tốc độ. 8 chunk 256 KiB mỗi
+	// nhịp ứng với 4 MiB/s.
+	simTick = 0.5
 )
 
 func newSim(t *testing.T, members, chunks int) *sim {
 	s := &sim{
 		t: t, chunks: chunks, seeder: NewSeeder(chunks, simWindow, 10*time.Second), now: t0,
 		connected: func(a, b int) bool { return true }, speed: func(int) int { return simPerTick },
+		upload: func(int) float64 { return simPerTick }, credit: make([]float64, members+1), last: map[[2]int]time.Time{},
 		online: make([]bool, members+1), sent: make([]int, members+1), starving: make([]int, members+1),
 		pickers: make([]*Picker, members+1), queue: make([][]transfer, members+1),
 	}
@@ -80,7 +89,10 @@ func (s *sim) reveal(id int, need bool) {
 }
 
 // transfer là một yêu cầu đang xếp hàng ở máy gửi.
-type transfer struct{ to, chunk int }
+type transfer struct {
+	to, chunk int
+	at        time.Time // lúc xin
+}
 
 func (s *sim) tick() {
 	s.now = s.now.Add(time.Second)
@@ -89,13 +101,17 @@ func (s *sim) tick() {
 			continue
 		}
 		s.reveal(id, s.starving[id] >= simNeed)
-		for s.pickers[id].Inflight() < 2*s.speed(id) {
+		slots := 2 * s.speed(id)
+		if s.slots > 0 {
+			slots = s.slots
+		}
+		for s.pickers[id].Inflight() < slots {
 			c, from, ok := s.pickers[id].Pick()
 			if !ok {
 				break
 			}
 			s.pickers[id].Requested(from, c)
-			s.queue[from] = append(s.queue[from], transfer{id, c})
+			s.queue[from] = append(s.queue[from], transfer{id, c, s.now})
 		}
 		s.starving[id]++
 		if s.pickers[id].Inflight() > 0 {
@@ -103,14 +119,29 @@ func (s *sim) tick() {
 		}
 	}
 	for from := range s.queue {
-		for sent := 0; sent < simPerTick && len(s.queue[from]) > 0; {
+		// Phần upload không dùng tới thì không để dành quá một nhịp.
+		s.credit[from] = min(s.credit[from]+s.upload(from), max(1, s.upload(from)))
+		got := map[int][]transfer{} // máy nhận → các chunk nhận được trong nhịp này
+		for s.credit[from] >= 1 && len(s.queue[from]) > 0 {
 			d := s.queue[from][0]
 			s.queue[from] = s.queue[from][1:]
 			if !s.online[d.to] || !s.pickers[d.to].RequestedFrom(from, d.chunk) {
 				continue // người xin đã rớt
 			}
-			sent++
+			s.credit[from]--
 			s.deliver(from, d)
+			got[d.to] = append(got[d.to], d)
+		}
+		// Đo như Node: tính từ lúc xin, hoặc từ lúc máy này đưa xong chunk trước.
+		for to, list := range got {
+			since := list[0].at.Add(-time.Second)
+			if last := s.last[[2]int{from, to}]; last.After(since) {
+				since = last
+			}
+			for range list {
+				s.pickers[to].Measured(from, s.now.Sub(since).Seconds()*simTick/float64(len(list)))
+			}
+			s.last[[2]int{from, to}] = s.now
 		}
 	}
 }
@@ -232,4 +263,36 @@ func TestSimSlowMemberDoesNotBlockOthers(t *testing.T) {
 	}
 	stopped = false
 	s.run(400, nil)
+}
+
+// Vài máy tải nhanh nhưng upload rất yếu: những máy còn lại không được chờ theo.
+// Máy nào cũng chỉ xin 8 chunk cùng lúc như Node, nên hai máy yếu có thể giữ hết
+// chỗ nếu bộ chọn không để ý tốc độ.
+func TestSimWeakUploadersDoNotSlowEveryone(t *testing.T) {
+	const members, chunks = 6, 160
+	run := func(t *testing.T, weak int, upload float64) int {
+		s := newSim(t, members, chunks)
+		s.slots = maxInflight
+		s.upload = func(id int) float64 {
+			if id >= 1 && id <= weak {
+				return upload
+			}
+			return simPerTick
+		}
+		for id := 1; id <= members; id++ {
+			s.join(id)
+		}
+		ticks := s.run(3000, nil)
+		t.Logf("%d máy yếu: xong sau %d nhịp, origin gửi %.2f lần", weak, ticks, float64(s.sent[0])/chunks)
+		return ticks
+	}
+	all := run(t, 0, 0)
+	for _, weak := range []int{2, 3} {
+		// Lý tưởng: tổng dữ liệu chia cho tổng upload cả nhóm.
+		total := float64(members-weak+1)*simPerTick + float64(weak)*0.5
+		ideal := max(float64(all), members*chunks/total)
+		if ticks := run(t, weak, 0.5); float64(ticks) > 3*ideal {
+			t.Errorf("%d máy yếu: %d nhịp, lý tưởng %.0f", weak, ticks, ideal)
+		}
+	}
 }

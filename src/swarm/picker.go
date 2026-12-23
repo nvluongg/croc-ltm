@@ -14,8 +14,10 @@ import (
 //  2. Chọn chunk HIẾM NHẤT, tức ít máy có nhất. Chunk hiếm được nhân bản trước
 //     thì không bị mất khi máy giữ nó rớt mạng. Nhiều chunk hiếm như nhau thì
 //     chọn ngẫu nhiên, để mọi người không cùng xin một chunk.
-//  3. Lấy từ thành viên trước, từ origin sau; cùng loại thì chọn máy mình đang
-//     xin ít nhất.
+//  3. Lấy từ thành viên trước, từ origin sau; cùng loại thì chọn máy có thời gian
+//     chờ ngắn nhất, tính từ tốc độ đo được và số chunk đang xin nó.
+//  4. Xin mỗi máy vừa đủ lượng nó gửi được trong khoảng một giây (limit). Nếu
+//     không, vài máy upload yếu sẽ giữ hết chỗ xin và cả nhóm phải chờ chúng.
 //
 // Không dùng được từ nhiều goroutine nếu không có khoá bên ngoài.
 type Picker struct {
@@ -26,6 +28,9 @@ type Picker struct {
 	requested map[int][]int // chunk → các máy đang được xin (thường là một, xem PickAgain)
 	peers     map[int]*pickerPeer
 	holders   []int // holders[c]: số máy đang nối có chunk c
+	// slowness[id]: máy id mất bao nhiêu GIÂY để đưa một chunk. Chưa đo thì không
+	// có. Giữ lại cả khi mất kết nối: máy chậm nối lại không được coi như máy mới.
+	slowness map[int]float64
 }
 
 type pickerPeer struct {
@@ -40,6 +45,7 @@ func NewPicker(mine *Bitfield, maxPerPeer int, r *rand.Rand) *Picker {
 	return &Picker{
 		maxPerPeer: maxPerPeer, rand: r, mine: mine.Clone(),
 		requested: map[int][]int{}, peers: map[int]*pickerPeer{}, holders: make([]int, mine.Len()),
+		slowness: map[int]float64{},
 	}
 }
 
@@ -130,19 +136,73 @@ func (p *Picker) CancelOthers(c int) []int {
 	return others
 }
 
-// PickAgain chọn chunk c cho lần xin THỨ HAI, từ một máy khác với máy đang được
-// xin (endgame). Dùng ở cuối lần tải, khi chỉ còn chờ vài chunk từ máy chậm.
+// maxAsked: một chunk được xin tối đa từ chừng này máy cùng lúc.
+const maxAsked = 3
+
+// PickAgain chọn máy NHANH NHẤT để xin thêm chunk c, ngoài các máy đang được xin.
+// Dùng khi chunk đang chờ máy chậm, và ở cuối lần tải (endgame).
 func (p *Picker) PickAgain(c int) (peer int, ok bool) {
 	asked := p.requested[c]
-	if len(asked) != 1 || p.mine.Has(c) {
+	if len(asked) == 0 || len(asked) >= maxAsked || p.mine.Has(c) {
 		return 0, false
 	}
-	first := p.peers[asked[0]]
-	full := first.inflight
-	first.inflight = p.maxPerPeer // tạm coi là đã đầy, để source chọn máy khác
-	id := p.source(c)
-	first.inflight = full
-	return id, id >= 0
+	best := -1
+	for id, peer := range p.peers {
+		if slices.Contains(asked, id) || peer.inflight >= p.limit(id) || !peer.have.Has(c) {
+			continue
+		}
+		// Lúc này cần nhanh nhất, không ưu tiên thành viên hơn origin nữa.
+		if best < 0 || p.waitFor(id) < p.waitFor(best) || (p.waitFor(id) == p.waitFor(best) && p.better(id, best)) {
+			best = id
+		}
+	}
+	return best, best >= 0
+}
+
+// Measured ghi nhận máy id vừa đưa xong một chunk sau seconds giây.
+func (p *Picker) Measured(id int, seconds float64) {
+	old, known := p.slowness[id]
+	if !known {
+		old = seconds
+	}
+	p.slowness[id] = (old + seconds) / 2
+}
+
+// StillWaiting: máy id đang nợ một chunk đã seconds giây mà chưa đưa xong, nên nó
+// chậm ít nhất chừng đó. Nhờ vậy không phải đợi xong chunk mới biết là chậm.
+func (p *Picker) StillWaiting(id int, seconds float64) {
+	if seconds > p.slowness[id] {
+		p.slowness[id] = seconds
+	}
+}
+
+// limit: được xin máy id tối đa bao nhiêu chunk cùng lúc.
+func (p *Picker) limit(id int) int {
+	slow, known := p.slowness[id]
+	if !known || slow*float64(p.maxPerPeer) <= 1 {
+		return p.maxPerPeer
+	}
+	return max(1, int(1/slow))
+}
+
+// slow: máy id không đưa nổi một chunk trong một giây.
+func (p *Picker) slow(id int) bool { return p.slowness[id] > 1 }
+
+// OnlySlow: mọi chunk đang xin đều nằm ở các máy chậm (hoặc không xin được gì).
+func (p *Picker) OnlySlow() bool {
+	for _, asked := range p.requested {
+		for _, id := range asked {
+			if !p.slow(id) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// waitFor ước tính bao lâu thì máy id đưa xong một chunk xin bây giờ.
+func (p *Picker) waitFor(id int) float64 {
+	return float64(p.peers[id].inflight+1) * p.slowness[id]
 }
 
 // Inflight là tổng số chunk đang xin.
@@ -180,19 +240,23 @@ func (p *Picker) Pick() (chunk, peer int, ok bool) {
 func (p *Picker) source(c int) int {
 	best := -1
 	for id, peer := range p.peers {
-		if peer.inflight >= p.maxPerPeer || !peer.have.Has(c) {
+		if peer.inflight >= p.limit(id) || !peer.have.Has(c) {
 			continue
 		}
-		if best < 0 || betterPeer(id, peer, best, p.peers[best]) {
+		if best < 0 || p.better(id, best) {
 			best = id
 		}
 	}
 	return best
 }
 
-func betterPeer(aID int, a *pickerPeer, bID int, b *pickerPeer) bool {
+func (p *Picker) better(aID, bID int) bool {
+	a, b := p.peers[aID], p.peers[bID]
 	if a.origin != b.origin {
 		return !a.origin // origin để dành cho chunk chưa ai có
+	}
+	if x, y := p.waitFor(aID), p.waitFor(bID); x != y {
+		return x < y
 	}
 	if a.inflight != b.inflight {
 		return a.inflight < b.inflight

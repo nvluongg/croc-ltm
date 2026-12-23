@@ -585,3 +585,28 @@ func TestAskStay(t *testing.T) {
 		t.Errorf("máy 2 được hỏi %d lần, mong đợi 2", asked.Load())
 	}
 }
+
+// Hai máy rất chậm và một máy nhanh cùng giữ đủ mọi chunk. Hai máy chậm không được
+// giữ hết chỗ xin, và chunk đã lỡ xin chúng phải lấy được từ máy nhanh.
+func TestSlowPeersDoNotHoldEverySlot(t *testing.T) {
+	g := newTestSwarm(t, oneFile(60), 4, nil)
+	for id, speed := range map[int]int{1: 64 << 10, 2: 64 << 10, 3: 64 << 20} {
+		g.nodes[id].Close()
+		copyChunks(t, g.stores[0], g.stores[id], allChunks(g.m))
+		n, err := NewNode(Config{ID: id, Store: g.stores[id], Listener: mustListen(t), tune: fastTuning,
+			Limiter: rate.NewLimiter(rate.Limit(speed), 64<<10)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(n.Close)
+		g.nodes[id] = n
+	}
+	started := time.Now()
+	g.connect()
+	g.wait(4)
+	took := time.Since(started)
+	t.Logf("xong sau %.1f s; nhận từ %v", took.Seconds(), g.nodes[4].Stats().Received)
+	if took > 3*time.Second { // mỗi chunk từ một máy chậm mất 4 s
+		t.Errorf("mất %.1f s, bị máy chậm kéo lại", took.Seconds())
+	}
+}

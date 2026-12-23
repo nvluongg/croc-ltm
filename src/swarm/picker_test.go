@@ -198,3 +198,77 @@ func TestSeederHelpsStuckPeer(t *testing.T) {
 	s.PeerJoined(3, 0)
 	wantReveal(t, s.Reveal(3, t0.Add(10600*time.Millisecond), true), 2, 3)
 }
+
+// Máy chậm chỉ được xin ít chunk một lúc, và lúc cần gấp thì chọn máy nhanh nhất.
+func TestPickFollowsSpeed(t *testing.T) {
+	p := testPicker(10, 4)
+	give(p, 0, true, 9)
+	give(p, 1, false, 0, 1, 2, 3, 4, 9)
+	give(p, 2, false, 0, 1, 2, 3, 4, 9)
+	p.Measured(1, 2)    // 2 s một chunk
+	p.Measured(2, 0.05) // rất nhanh
+	for i, want := range []int{2, 2, 2, 2, 1} {
+		c, from, ok := p.Pick()
+		if !ok || from != want {
+			t.Fatalf("lần %d: chọn máy %d (%v), mong đợi máy %d", i, from, ok, want)
+		}
+		p.Requested(from, c)
+	}
+	// Máy 2 đã đủ 4 chunk, máy 1 chậm nên chỉ được 1: chunk 9 phải lấy từ origin.
+	for p.Inflight() < 6 {
+		c, from, ok := p.Pick()
+		if !ok || from != 0 || c != 9 {
+			t.Fatalf("chọn chunk %d từ máy %d (%v), mong đợi chunk 9 từ origin", c, from, ok)
+		}
+		p.Requested(from, c)
+	}
+	if p.OnlySlow() {
+		t.Error("còn đang tải từ máy nhanh mà coi như kẹt")
+	}
+	p.RemovePeer(2)
+	p.Finished(0, 9, true)
+	if !p.OnlySlow() {
+		t.Error("chỉ còn chờ máy chậm mà không coi là kẹt")
+	}
+	// Máy chậm nối lại thì vẫn bị coi là chậm; đo lại vài lần thì được tin trở lại.
+	p.RemovePeer(1)
+	give(p, 1, false, 5, 6, 7, 8)
+	if p.limit(1) != 1 {
+		t.Errorf("máy chậm nối lại được xin %d chunk", p.limit(1))
+	}
+	for range 6 {
+		p.Measured(1, 0.05)
+	}
+	if p.limit(1) != 4 {
+		t.Errorf("máy đã nhanh trở lại mà chỉ được xin %d chunk", p.limit(1))
+	}
+	p.StillWaiting(1, 3)
+	if p.limit(1) != 1 {
+		t.Error("đang nợ chunk 3 s mà vẫn được xin nhiều")
+	}
+}
+
+// Máy ôm nhiều chunk chưa chia được thì phải nhường máy đang tải đều.
+func TestSeederPrefersPeersThatShare(t *testing.T) {
+	s := NewSeeder(100, 2, time.Minute)
+	for id := 1; id <= 3; id++ {
+		s.PeerJoined(id, 0)
+	}
+	wantReveal(t, s.Reveal(1, t0, false), 0, 1)
+	wantReveal(t, s.Reveal(2, t0, false), 2, 3)
+	wantReveal(t, s.Reveal(3, t0, false), 4, 5)
+	s.PeerHas(1, 0)
+	s.PeerHas(1, 1)
+	s.PeerHas(2, 2)
+	s.PeerHas(3, 2)                       // máy 2 đã chia được chunk 2
+	wantReveal(t, s.Reveal(1, t0, false)) // ôm chunk 0 và 1, chưa chia được: nhường
+	wantReveal(t, s.Reveal(2, t0, false), 6)
+	s.PeerHas(2, 0)
+	wantReveal(t, s.Reveal(1, t0, false), 7, 8) // vừa có người lấy chunk 0
+	s.PeerHas(1, 7)
+	s.PeerHas(1, 8)
+	wantReveal(t, s.Reveal(1, t0, false))
+	wantReveal(t, s.Reveal(1, t0, true), 9, 10) // báo kẹt thì không bắt chờ nữa
+	s.PeerHas(1, 9)
+	wantReveal(t, s.Reveal(1, t0, false), 11)
+}

@@ -39,6 +39,7 @@ type peerConn struct {
 
 	// Các trường dưới do node.mu bảo vệ.
 	lastPiece time.Time
+	lastChunk time.Time         // lần gần nhất nhận xong một chunk
 	askedAt   map[int]time.Time // chunk đang xin → lúc xin
 	// ignored: chunk máy này đã huỷ nhưng máy kia có thể đang gửi dở; bỏ qua cho
 	// tới phần cuối cùng, hoặc tới khi máy kia xác nhận bằng REJECT.
@@ -322,4 +323,13 @@ func (p *peerConn) onPiece(payload []byte) error {
 	}
 	delete(p.partial, c)
 	return p.node.onChunk(p, c, got)
+}
+
+// waitingSince: chunk xin lúc askedAt thực sự được gửi từ khi nào. Máy kia gửi lần
+// lượt, nên chỉ bắt đầu tính từ lúc nó đưa xong chunk trước. Người gọi giữ node.mu.
+func (p *peerConn) waitingSince(askedAt time.Time) time.Time {
+	if p.lastChunk.After(askedAt) {
+		return p.lastChunk
+	}
+	return askedAt
 }
