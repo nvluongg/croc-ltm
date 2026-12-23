@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -164,13 +165,24 @@ func RunMember(ctx context.Context, cfg MemberConfig) (*MemberResult, error) {
 // người dùng nhấn Ctrl+C.
 func joinWithRetry(ctx context.Context, relay, relayPass string, code groupCode, printf func(string, ...any)) (*joinedControl, error) {
 	announced := false
+	interrupted := 0 // số lần liên tiếp bị lỗi mạng khi nối tới relay
 	for {
 		joined, err := joinControl(ctx, relay, relayPass, code)
 		if err == nil {
 			return joined, nil
 		}
+		if errors.Is(err, errRelayTemporary) {
+			interrupted++
+		} else {
+			interrupted = 0
+		}
 		wait := joinRetryEvery
 		switch {
+		case interrupted > maxRelayInterruptions:
+			return nil, err
+		case interrupted > 0:
+			wait = relayInterruptionWait()
+			printf("[!] Kết nối tới relay bị gián đoạn, thử lại sau %.1f s (lần %d/%d).", wait.Seconds(), interrupted, maxRelayInterruptions)
 		case errors.Is(err, errRelayRateLimited):
 			printf("[!] %v", err)
 			wait = rateLimitBackoff
@@ -193,8 +205,25 @@ func joinWithRetry(ctx context.Context, relay, relayPass string, code groupCode,
 // IP (F7), nên không dò quá dày.
 const joinRetryEvery = 5 * time.Second
 
+// maxRelayInterruptions: lỗi mạng liên tiếp quá chừng này lần thì báo lỗi và
+// dừng, vì có lẽ relay chưa chạy hoặc sai địa chỉ.
+const maxRelayInterruptions = 5
+
+// relayInterruptionWait: chờ ngẫu nhiên 1–3 s, để các máy bị ngắt cùng lúc không
+// quay lại cùng lúc. Là biến để test chạy nhanh.
+var relayInterruptionWait = func() time.Duration {
+	return time.Second + rand.N(2*time.Second)
+}
+
+// memberWelcomeHook: CHỈ DÙNG TRONG TEST, để giả lập máy xử lý group-welcome chậm.
+// nil khi chạy thật.
+var memberWelcomeHook func()
+
 func (mem *member) readWelcome() error {
 	m, err := mem.ctl.receive(30 * time.Second)
+	if memberWelcomeHook != nil {
+		memberWelcomeHook()
+	}
 	if err != nil {
 		return fmt.Errorf("không nhận được group-welcome: %w", err)
 	}

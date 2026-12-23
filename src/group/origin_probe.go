@@ -106,8 +106,11 @@ func (o *Origin) startProbes(m *memberState) {
 	for _, id := range probe {
 		targets = append(targets, o.probeTargetFor(id))
 		if id != originID {
-			// Member cũ thử nối tới m (để biết m gửi tiếp cho nó được không).
-			o.sendProbe(o.members[id], []probeTargetMsg{o.probeTargetFor(m.id)}, false)
+			// Member cũ thử nối tới m (để biết m gửi tiếp cho nó được không). Phải
+			// chờ tới khi m báo kết quả probe của nó (onProbeResult): lúc này m có
+			// thể chưa đọc xong group-welcome, chưa có khóa probe, nên sẽ đóng kết
+			// nối mà không trả lời và bị coi nhầm là không nối thẳng được.
+			m.probeBack = append(m.probeBack, id)
 		}
 	}
 	if len(skipped) > 0 {
@@ -151,6 +154,12 @@ func (o *Origin) onProbeResult(m *memberState, r probeResultMsg) {
 	}
 	if r.ProbeID == m.joinProbeID {
 		m.probeWaitUntil = time.Time{}
+		for _, id := range m.probeBack {
+			if old := o.members[id]; old != nil && old.online {
+				o.sendProbe(old, []probeTargetMsg{o.probeTargetFor(m.id)}, false)
+			}
+		}
+		m.probeBack = nil
 	}
 	line := fmt.Sprintf("[≈] Probe của #%d %s:", m.id, m.name)
 	if len(ok) > 0 {

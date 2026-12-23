@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -34,7 +35,11 @@ type testGroupOptions struct {
 	// dropFirstSender: member đầu tiên bắt đầu gửi tiếp sẽ "rớt mạng" (dừng hẳn)
 	// sau 700 ms, giữa lúc đang gửi.
 	dropFirstSender bool
-	out             io.Writer // nil: origin in vào buffer (in ra khi lỗi), member bỏ đi
+	// relayPerIP: relay chỉ cho chừng này lượt bắt tay dở dang mỗi IP (0 = mặc
+	// định); relayRejected đếm số lượt bị từ chối.
+	relayPerIP    int
+	relayRejected *atomic.Int32
+	out           io.Writer // nil: origin in vào buffer (in ra khi lỗi), member bỏ đi
 }
 
 type testGroupRun struct {
@@ -50,7 +55,7 @@ type testGroupRun struct {
 // runTestGroup chạy relay + origin + các member, chờ cả nhóm xong.
 func runTestGroup(t *testing.T, opts testGroupOptions) testGroupRun {
 	t.Helper()
-	relay := startTestRelay(t, opts.relayPass)
+	relay := startTestRelayLimited(t, opts.relayPass, opts.relayPerIP, opts.relayRejected)
 	size := opts.fileSize
 	if size == 0 {
 		size = 1 << 20

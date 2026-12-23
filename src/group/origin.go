@@ -111,7 +111,10 @@ type memberState struct {
 
 	// Probe lúc vào nhóm: member thử nối tới origin và các member khác. Chưa có
 	// kết quả (và chưa quá probeGiveUp) thì chưa giao lượt nhận cho member này.
-	joinProbeID    int
+	joinProbeID int
+	// probeBack: các member cũ sẽ thử nối ngược lại máy này, sau khi máy này báo
+	// kết quả probe lúc vào nhóm (xem startProbes).
+	probeBack      []int
 	probeWaitUntil time.Time
 
 	elapsed      time.Duration // lúc nhận xong (tính từ lúc nhóm bắt đầu)

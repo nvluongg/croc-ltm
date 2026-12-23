@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,6 +29,16 @@ func init() {
 // Trả về địa chỉ cổng điều khiển, ví dụ "127.0.0.1:53211".
 func startTestRelay(t *testing.T, password string) string {
 	t.Helper()
+	return startTestRelayLimited(t, password, 0, nil)
+}
+
+// startTestRelayLimited như startTestRelay, nhưng cổng điều khiển chỉ cho perIP
+// lượt bắt tay dở dang mỗi IP (0 = mặc định 32).
+func startTestRelayLimited(t *testing.T, password string, perIP int, rejected *atomic.Int32) string {
+	t.Helper()
+	if perIP == 0 {
+		perIP = tcp.DEFAULT_MAX_PENDING_HANDSHAKES_PER_SOURCE
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	listeners := make([]net.Listener, 5)
 	ports := make([]string, 5)
@@ -45,7 +56,12 @@ func startTestRelay(t *testing.T, password string) string {
 		wg.Go(func() {
 			limits := tcp.WithAdmissionLimits(600, 60, time.Minute)
 			if i == 0 {
-				_ = tcp.RunWithListener(listener, password, tcp.WithCtx(ctx), tcp.WithLogLevel("error"), limits, tcp.WithBanner(banner))
+				_ = tcp.RunWithListener(listener, password, tcp.WithCtx(ctx), tcp.WithLogLevel("error"), limits, tcp.WithBanner(banner),
+					tcp.WithMaxPendingHandshakesPerSource(perIP), tcp.WithRelayEventCallback(func(event string) {
+						if event == "relay-handshake-rejected" && rejected != nil {
+							rejected.Add(1)
+						}
+					}))
 				return
 			}
 			_ = tcp.RunWithListener(listener, password, tcp.WithCtx(ctx), tcp.WithLogLevel("error"), limits)

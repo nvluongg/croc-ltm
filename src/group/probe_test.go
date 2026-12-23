@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -123,5 +124,21 @@ func TestRunProbesHonoursTestBlock(t *testing.T) {
 	}, key)
 	if results[0].IP != "127.0.0.1" || results[1].IP != "" || results[1].Fail != probeFailBlockedT {
 		t.Fatalf("kết quả sai: %+v", results)
+	}
+}
+
+// TestProbeNeverFailsOnOneMachine (lỗi L2): mọi máy ở cùng một chỗ nên không
+// probe nào được phép hỏng. Trước khi sửa, member cũ thử nối tới member mới
+// trước khi member mới có khóa probe, nên thỉnh thoảng bị coi là không nối được.
+func TestProbeNeverFailsOnOneMachine(t *testing.T) {
+	memberWelcomeHook = func() { time.Sleep(100 * time.Millisecond) }
+	t.Cleanup(func() { memberWelcomeHook = nil })
+	run := runTestGroup(t, testGroupOptions{relayPass: testRelayPass, mode: modeP2P, slots: 2, members: 8, fileSize: 1024})
+	checkAllReceived(t, run)
+	if n := strings.Count(run.screen, "KHÔNG nối được"); n != 0 {
+		t.Errorf("%d lượt probe hỏng dù mọi máy ở cùng một chỗ", n)
+	}
+	if !strings.Contains(run.screen, "Probe của #1 ") {
+		t.Error("không thấy kết quả probe nào")
 	}
 }

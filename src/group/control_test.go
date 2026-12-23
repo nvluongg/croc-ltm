@@ -3,6 +3,10 @@ package group
 import (
 	"context"
 	"errors"
+	"io"
+	"net"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -128,4 +132,94 @@ func TestControlWrongRelayPassword(t *testing.T) {
 	if err == nil || errors.Is(err, errNoOrigin) {
 		t.Fatalf("sai mật khẩu relay mà lỗi = %v", err)
 	}
+}
+
+// quickRelayRetry rút ngắn thời gian chờ giữa hai lần thử nối lại relay.
+func quickRelayRetry(t *testing.T) {
+	original := relayInterruptionWait
+	relayInterruptionWait = func() time.Duration { return 50 * time.Millisecond }
+	t.Cleanup(func() { relayInterruptionWait = original })
+}
+
+// TestJoinRetriesWhenRelayInterrupts (lỗi L1): relay đóng thẳng kết nối vài lần
+// đầu thì member phải thử lại, không được thoát hẳn.
+func TestJoinRetriesWhenRelayInterrupts(t *testing.T) {
+	quickRelayRetry(t)
+	relay := startTestRelay(t, testRelayPass)
+	code := mustParseCode(t, "acid-acorn-acre-acts")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	openOriginRooms(ctx, relay, code, 1)
+	time.Sleep(200 * time.Millisecond)
+
+	// Cổng trung gian: đóng ngay 2 kết nối đầu, từ kết nối thứ 3 thì chuyển tiếp.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for count := 1; ; count++ {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			if count <= 2 {
+				conn.Close()
+				continue
+			}
+			upstream, err := net.Dial("tcp", relay)
+			if err != nil {
+				conn.Close()
+				continue
+			}
+			go func() { _, _ = io.Copy(upstream, conn); upstream.Close() }()
+			go func() { _, _ = io.Copy(conn, upstream); conn.Close() }()
+		}
+	}()
+	var lines []string
+	joined, err := joinWithRetry(ctx, ln.Addr().String(), testRelayPass, code, func(format string, _ ...any) {
+		lines = append(lines, format)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined.ctl.close()
+	if n := strings.Count(strings.Join(lines, "\n"), "bị gián đoạn"); n != 2 {
+		t.Errorf("báo gián đoạn %d lần, mong đợi 2: %q", n, lines)
+	}
+}
+
+// Relay không chạy, hoặc sai mật khẩu relay: phải dừng và báo lỗi, không thử mãi.
+func TestJoinGivesUp(t *testing.T) {
+	quickRelayRetry(t)
+	code := mustParseCode(t, "acid-acorn-acre-acts")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	attempts := 0
+	count := func(string, ...any) { attempts++ }
+	if _, err := joinWithRetry(ctx, "127.0.0.1:1", testRelayPass, code, count); !errors.Is(err, errRelayTemporary) || attempts != maxRelayInterruptions {
+		t.Errorf("relay không chạy: lỗi %v sau %d lần thử lại", err, attempts)
+	}
+	attempts = 0
+	relay := startTestRelay(t, "mat-khau-dung")
+	if _, err := joinWithRetry(ctx, relay, "mat-khau-sai", code, count); err == nil || attempts != 0 {
+		t.Errorf("sai mật khẩu relay: lỗi %v sau %d lần thử lại, mong đợi dừng ngay", err, attempts)
+	}
+}
+
+// TestManyMembersJoinAtOnce (lỗi L1): 10 member vào cùng lúc trong khi relay chỉ
+// cho 6 lượt bắt tay dở dang mỗi IP. Trước khi sửa, một máy bị ngắt là thoát hẳn,
+// origin chờ mãi không đủ người và cả nhóm không bắt đầu.
+func TestManyMembersJoinAtOnce(t *testing.T) {
+	var rejected atomic.Int32
+	run := runTestGroup(t, testGroupOptions{
+		relayPass: testRelayPass, mode: modePar, members: 10, fileSize: 1024,
+		relayPerIP: 6, relayRejected: &rejected,
+	})
+	checkAllReceived(t, run)
+	if rejected.Load() == 0 {
+		t.Error("relay chưa từ chối lượt nào, test chưa thử được lỗi")
+	}
+	t.Logf("relay từ chối %d lượt bắt tay", rejected.Load())
 }

@@ -6,6 +6,8 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"slices"
 	"strings"
 	"sync"
@@ -36,6 +38,10 @@ var (
 	errWrongMemberCode = errors.New("một máy vào room của nhóm nhưng sai mã (PAKE không khớp)")
 	// errRelayRateLimited: relay từ chối vì vượt giới hạn số lần vào room (F7).
 	errRelayRateLimited = errors.New("relay đang giới hạn số lần vào room (mặc định 30 lần/phút cho mỗi IP); sẽ thử lại sau")
+	// errRelayTemporary: lỗi mạng khi nối tới relay (bị ngắt, hết giờ, chưa chạy).
+	// Hay gặp khi nhiều máy cùng vào một lúc: relay chỉ cho 32 lượt bắt tay dở
+	// dang mỗi IP và đóng thẳng các kết nối vượt quá (src/tcp/pending_handshakes.go).
+	errRelayTemporary = errors.New("kết nối tới relay bị gián đoạn")
 )
 
 // rateLimitBackoff: bị relay giới hạn thì chờ chừng này rồi mới thử lại. Giới
@@ -281,6 +287,9 @@ func joinControl(ctx context.Context, relay, relayPass string, code groupCode) (
 			if isRateLimited(err) {
 				return nil, errRelayRateLimited
 			}
+			if isNetworkError(err) {
+				return nil, fmt.Errorf("không vào được relay %s: %w: %w", relay, errRelayTemporary, err)
+			}
 			return nil, fmt.Errorf("không vào được relay %s: %w", relay, err)
 		}
 		stopClose := context.AfterFunc(ctx, conn.Close)
@@ -310,6 +319,13 @@ func isRoomFull(err error) bool {
 // Lỗi này có thể đã đi qua croc và redact.Error nên so theo chữ.
 func isRateLimited(err error) bool {
 	return err != nil && isRateLimitedText(err.Error())
+}
+
+// isNetworkError: lỗi của đường truyền, thử lại có thể được. Khác với việc relay
+// trả lời từ chối (ví dụ sai mật khẩu relay), thử lại cũng vô ích.
+func isNetworkError(err error) bool {
+	var netErr net.Error
+	return errors.As(err, &netErr) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 func isRateLimitedText(text string) bool {
