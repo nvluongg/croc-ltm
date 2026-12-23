@@ -20,7 +20,8 @@ import (
 type peerConn struct {
 	node   *Node
 	id     int
-	dialer int // máy nào đã mở kết nối này
+	dialer int  // máy nào đã mở kết nối này
+	far    bool // kết nối đi qua relay
 	conn   *secureConn
 
 	ctx    context.Context

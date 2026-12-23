@@ -25,6 +25,8 @@ const (
 	maxQueuedRequests = 16
 	// seedWindow: origin hé lộ cho mỗi máy tối đa chừng này chunk chưa tải xong.
 	seedWindow = 4
+	// relayYield: hai người nhận chờ chừng này rồi mới gặp nhau qua relay.
+	relayYield = 300 * time.Millisecond
 	// maxPendingHandshakes giới hạn số kết nối lạ đang bắt tay.
 	maxPendingHandshakes = 32
 )
@@ -342,6 +344,15 @@ func (n *Node) keepConnected(ctx context.Context, p Peer) {
 // keepRelayed giữ kết nối tới máy p qua điểm hẹn trên relay. Hai máy cùng tới
 // room; máy có ID nhỏ hơn đóng vai "nối tới" khi bắt tay.
 func (n *Node) keepRelayed(ctx context.Context, p Peer) {
+	if !p.Origin && !n.cfg.Seed {
+		// Relay giới hạn số lần vào room: nhường các cặp có origin vào trước, vì
+		// thiếu chúng thì cả mạng này không nhận được gì.
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(relayYield):
+		}
+	}
 	for {
 		n.mu.Lock()
 		connected, banned := n.conns[p.ID] != nil, n.banned[p.ID]
@@ -351,7 +362,9 @@ func (n *Node) keepRelayed(ctx context.Context, p Peer) {
 		}
 		if !connected {
 			if s := n.meet(ctx, p); s != nil {
-				n.start(newPeerConn(n, p.ID, min(n.cfg.ID, p.ID), s))
+				conn := newPeerConn(n, p.ID, min(n.cfg.ID, p.ID), s)
+				conn.far = true
+				n.start(conn)
 			}
 		}
 		select {
@@ -494,6 +507,7 @@ func (n *Node) attach(p *peerConn) bool {
 	n.conns[p.id] = p
 	p.lastPiece = time.Now()
 	n.picker.AddPeer(p.id, known.Origin)
+	n.picker.SetFar(p.id, p.far)
 	if n.seeder != nil {
 		n.seeder.PeerJoined(p.id, n.peers[p.id].Group)
 		n.reveal(p, false)

@@ -11,12 +11,15 @@ import (
 // Quy tắc (docsQ/03-ke-hoach.md mục 4.6):
 //
 //  1. Chỉ xét chunk mình chưa có, chưa xin, và có máy đang rảnh giữ nó.
-//  2. Chọn chunk HIẾM NHẤT, tức ít máy có nhất. Chunk hiếm được nhân bản trước
+//  2. Chunk lấy được trong LAN đi trước; chỉ xin qua relay khi trong LAN không còn
+//     gì để xin, và không xin qua relay chunk mà trong LAN đã có máy giữ. Vì vậy
+//     máy cùng LAN với origin không kéo dữ liệu qua relay.
+//  3. Chọn chunk HIẾM NHẤT, tức ít máy có nhất. Chunk hiếm được nhân bản trước
 //     thì không bị mất khi máy giữ nó rớt mạng. Nhiều chunk hiếm như nhau thì
 //     chọn ngẫu nhiên, để mọi người không cùng xin một chunk.
-//  3. Lấy từ thành viên trước, từ origin sau; cùng loại thì chọn máy có thời gian
+//  4. Lấy từ thành viên trước, từ origin sau; cùng loại thì chọn máy có thời gian
 //     chờ ngắn nhất, tính từ tốc độ đo được và số chunk đang xin nó.
-//  4. Xin mỗi máy vừa đủ lượng nó gửi được trong khoảng một giây (limit). Nếu
+//  5. Xin mỗi máy vừa đủ lượng nó gửi được trong khoảng một giây (limit). Nếu
 //     không, vài máy upload yếu sẽ giữ hết chỗ xin và cả nhóm phải chờ chúng.
 //
 // Không dùng được từ nhiều goroutine nếu không có khoá bên ngoài.
@@ -35,6 +38,7 @@ type Picker struct {
 
 type pickerPeer struct {
 	origin   bool
+	far      bool // nối qua relay, không cùng LAN
 	have     *Bitfield
 	inflight int // số chunk đang xin từ máy này
 }
@@ -54,6 +58,9 @@ func (p *Picker) AddPeer(id int, origin bool) {
 	p.RemovePeer(id)
 	p.peers[id] = &pickerPeer{origin: origin, have: NewBitfield(p.mine.Len())}
 }
+
+// SetFar: máy id nối qua relay (far) hay nối thẳng.
+func (p *Picker) SetFar(id int, far bool) { p.peers[id].far = far }
 
 // RemovePeer: mất kết nối với máy id. Các chunk đang xin nó được xin lại từ máy
 // khác.
@@ -210,9 +217,9 @@ func (p *Picker) Inflight() int { return len(p.requested) }
 
 // Pick chọn chunk và máy để xin tiếp. ok = false: hiện không có gì để xin.
 func (p *Picker) Pick() (chunk, peer int, ok bool) {
-	best, bestPeer, rarest, ties := -1, -1, 0, 0
+	best, bestPeer, rarest, ties, far := -1, -1, 0, 0, false
 	for c, holders := range p.holders {
-		if holders == 0 || p.mine.Has(c) || (best >= 0 && holders > rarest) {
+		if holders == 0 || p.mine.Has(c) || (best >= 0 && !far && holders > rarest) {
 			continue
 		}
 		if _, asked := p.requested[c]; asked {
@@ -222,8 +229,12 @@ func (p *Picker) Pick() (chunk, peer int, ok bool) {
 		if from < 0 {
 			continue // các máy giữ chunk này đều đang bận
 		}
-		if best < 0 || holders < rarest {
-			ties = 0
+		fromFar := p.peers[from].far
+		switch {
+		case best < 0 || (far && !fromFar) || (far == fromFar && holders < rarest):
+			ties = 0 // hơn hẳn chunk đang chọn
+		case far != fromFar || holders > rarest:
+			continue
 		}
 		// Giữa các chunk hiếm như nhau, chunk thứ k được chọn với xác suất 1/k;
 		// kết quả là mọi chunk có cơ hội bằng nhau mà không cần lưu danh sách.
@@ -231,27 +242,40 @@ func (p *Picker) Pick() (chunk, peer int, ok bool) {
 		if p.rand.IntN(ties) == 0 {
 			best, bestPeer = c, from
 		}
-		rarest = holders
+		rarest, far = holders, fromFar
 	}
 	return best, bestPeer, best >= 0
 }
 
 // source chọn máy để xin chunk c, hoặc -1 nếu không máy nào còn chỗ.
 func (p *Picker) source(c int) int {
-	best := -1
+	best, inLAN := -1, false
 	for id, peer := range p.peers {
-		if peer.inflight >= p.limit(id) || !peer.have.Has(c) {
+		// Origin cùng LAN thì có đủ mọi chunk, chỉ là chưa hé lộ hết.
+		if !peer.far && (peer.origin || peer.have.Has(c)) && !p.slow(id) {
+			inLAN = true
+		}
+		if !peer.have.Has(c) {
+			continue
+		}
+		if peer.inflight >= p.limit(id) {
 			continue
 		}
 		if best < 0 || p.better(id, best) {
 			best = id
 		}
 	}
+	if best >= 0 && inLAN && p.peers[best].far {
+		return -1 // đợi máy trong LAN rảnh, khỏi kéo thêm một bản qua relay
+	}
 	return best
 }
 
 func (p *Picker) better(aID, bID int) bool {
 	a, b := p.peers[aID], p.peers[bID]
+	if a.far != b.far {
+		return !a.far
+	}
 	if a.origin != b.origin {
 		return !a.origin // origin để dành cho chunk chưa ai có
 	}

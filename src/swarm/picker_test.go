@@ -272,3 +272,37 @@ func TestSeederPrefersPeersThatShare(t *testing.T) {
 	s.PeerHas(1, 9)
 	wantReveal(t, s.Reveal(1, t0, false), 11)
 }
+
+// Máy qua relay chỉ được dùng cho chunk mà trong LAN không ai có.
+func TestPickLANBeforeRelay(t *testing.T) {
+	p := testPicker(3, 1)
+	give(p, 0, true, 0, 1, 2) // origin ở mạng khác
+	give(p, 7, false, 0, 1)   // người nhận ở mạng khác
+	give(p, 8, false, 0)      // cùng LAN
+	p.SetFar(0, true)
+	p.SetFar(7, true)
+	wantPick(t, p, 0, 8) // có sẵn trong LAN, dù chunk 2 hiếm hơn
+	p.Requested(8, 0)
+	wantPick(t, p, 2, 0) // trong LAN hết việc: chunk hiếm nhất, chỉ origin có
+	p.Requested(0, 2)
+	wantPick(t, p, 1, 7)
+	p.Requested(7, 1)
+	p.Finished(7, 1, true)
+	wantNone(t, p)
+
+	// Máy LAN bận thì chờ nó, không kéo thêm một bản qua relay.
+	p = testPicker(2, 1)
+	give(p, 7, false, 0)
+	give(p, 8, false, 0, 1)
+	p.SetFar(7, true)
+	p.Requested(8, 1)
+	wantNone(t, p)
+	p.RemovePeer(8) // máy LAN rớt thì lấy qua relay
+	wantPick(t, p, 0, 7)
+
+	// Origin cùng LAN chưa hé lộ chunk 0: vẫn chờ nó. Nó thoát thì lấy qua relay.
+	p.AddPeer(0, true)
+	wantNone(t, p)
+	p.RemovePeer(0)
+	wantPick(t, p, 0, 7)
+}
