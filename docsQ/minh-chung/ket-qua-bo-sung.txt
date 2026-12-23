@@ -1,0 +1,12 @@
+## Thí nghiệm 1: hai người nhận cùng dùng một mã trên croc gốc (qua relay, DisableLocal bằng --ip relay)
+người nhận 2: mã thoát 1
+connecting...
+could not connect to 127.0.0.1:9109: relay admission rejected
+người nhận 1: mã thoát 0
+người nhận 1 có file, khớp SHA-256: 1
+người nhận 2: không có file
+## p2p N=10, người vào cách nhau 0,3 s
+"memberSent":7
+"originSent":3
+"totalMs":18326
+đúng: 10/10; probe hỏng: 16

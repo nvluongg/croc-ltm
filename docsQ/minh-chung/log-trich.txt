@@ -1,0 +1,65 @@
+TRÍCH LOG THẬT, 2026-12-23. Mã nhóm đã thay bằng <mã>. 192.0.2.2 là IP của máy đo.
+
+=== [M2] croc gốc: người thứ hai dùng cùng mã ===
+người nhận 2: mã thoát 1
+connecting...
+could not connect to 127.0.0.1:9109: relay admission rejected
+người nhận 1: mã thoát 0
+người nhận 1 có file, khớp SHA-256: 1
+người nhận 2: không có file
+
+=== [M4] croc group p2p, 4 người, 20 MB, 4 MiB/s mỗi máy ===
+07:48:59  === Bắt đầu (đủ 4 thành viên): chế độ p2p, 4 thành viên ===
+07:48:59  Cụm LAN (theo probe): A = origin, #1 m1, #2 m4, #3 m2, #4 m3
+07:48:59  [→] Lượt #1: origin → #1 m1 (lần 1, đi thẳng LAN, bên nhận nối tới 192.0.2.2:9009)
+07:49:03  [✓] #1 m1 nhận xong từ origin, SHA-256 khớp: 4.3 s, 4.4 MiB/s, đường lan, lần 1
+07:49:03  [→] Lượt #2: #1 m1 → #2 m4 (lần 1, đi thẳng LAN, bên nhận nối tới 192.0.2.2:9009)
+07:49:03  [→] Lượt #3: origin → #3 m2 (lần 1, đi thẳng LAN, bên nhận nối tới 192.0.2.2:9011)
+07:49:07  [✓] #2 m4 nhận xong từ #1 m1, SHA-256 khớp: 4.4 s, 4.3 MiB/s, đường lan, lần 1
+07:49:08  [→] Lượt #4: #1 m1 → #4 m3 (lần 1, đi thẳng LAN, bên nhận nối tới 192.0.2.2:9009)
+07:49:08  [✓] #3 m2 nhận xong từ origin, SHA-256 khớp: 4.7 s, 4.0 MiB/s, đường lan, lần 1
+07:49:12  [✓] #4 m3 nhận xong từ #1 m1, SHA-256 khớp: 4.7 s, 4.0 MiB/s, đường lan, lần 1
+
+=== Hoàn tất sau 13.6 s (chế độ p2p) ===
+#  Thành viên  Cụm  Kết quả  Xong lúc (s)  Nhận từ  Đường  Số lần thử  Gửi tiếp xong  Gửi tiếp hỏng
+1  m1          A    done     4.4           origin   lan    1           2              0
+2  m4          A    done     8.8           #1 m1    lan    1           0              0
+3  m2          A    done     9.1           origin   lan    1           0              0
+4  m3          A    done     13.6          #1 m1    lan    1           0              0
+Origin gửi xong 2 lượt (38.1 MiB), hỏng 0 lượt. Thành viên gửi tiếp xong 2 lượt (38.1 MiB), hỏng 0 lượt.
+Origin gửi cùng lúc nhiều nhất 1 lượt.
+Cụm: A là cụm của origin. Đường "lan" = bên nhận nối thẳng tới bên gửi; "relay" = đi qua relay chung.
+
+=== [M7] Lỗi L1: thành viên thứ 10 thoát hẳn khi relay ngắt kết nối (g-p2p-10-1) ===
+07:51:34  Đang tìm nhóm qua relay 127.0.0.1:9109 ...
+không vào được relay 127.0.0.1:9109: read tcp 127.0.0.1:54944->127.0.0.1:9109: read: connection reset by peer
+
+=== [M8] Lỗi L2: probe từ máy cũ tới máy mới báo hỏng dù cùng một máy (g-p2p-10-2) ===
+07:57:28  [≈] Probe của #1 m3: KHÔNG nối được #3 m4 (lỗi kết nối)
+07:57:28  [≈] Probe của #3 m4: KHÔNG nối được #4 m5 (lỗi kết nối)
+07:57:28  [≈] Probe của #4 m5: KHÔNG nối được #5 m9 (lỗi kết nối)
+07:57:28  [≈] Probe của #1 m3: KHÔNG nối được #5 m9 (lỗi kết nối)
+07:57:28  [≈] Probe của #3 m4: KHÔNG nối được #5 m9 (lỗi kết nối)
+07:57:28  [≈] Probe của #2 m1: KHÔNG nối được #5 m9 (lỗi kết nối)
+07:57:28  [≈] Probe của #5 m9: KHÔNG nối được #6 m7 (lỗi kết nối)
+07:57:28  [≈] Probe của #7 m2: KHÔNG nối được #8 m8 (lỗi kết nối)
+
+Số dòng probe hỏng theo lần chạy (đúng ra phải là 0, vì mọi tiến trình ở cùng một máy):
+g-p2p-10-1: 9 người vào, 7 probe hỏng
+g-p2p-10-2: 10 người vào, 20 probe hỏng
+g-p2p-10-3: 10 người vào, 6 probe hỏng
+g-p2p-4-1: 4 người vào, 3 probe hỏng
+g-p2p-4-2: 4 người vào, 2 probe hỏng
+g-p2p-4-3: 4 người vào, 2 probe hỏng
+g-par-10-1: 10 người vào, 20 probe hỏng
+g-par-10-2: 10 người vào, 20 probe hỏng
+g-par-10-3: 10 người vào, 21 probe hỏng
+g-par-4-1: 4 người vào, 0 probe hỏng
+g-par-4-2: 4 người vào, 0 probe hỏng
+g-par-4-3: 4 người vào, 3 probe hỏng
+g-seq-10-1: 10 người vào, 13 probe hỏng
+g-seq-10-2: 10 người vào, 10 probe hỏng
+g-seq-10-3: 10 người vào, 8 probe hỏng
+g-seq-4-1: 4 người vào, 2 probe hỏng
+g-seq-4-2: 4 người vào, 2 probe hỏng
+g-seq-4-3: 4 người vào, 5 probe hỏng
