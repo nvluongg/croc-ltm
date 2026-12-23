@@ -6,7 +6,10 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
+
+	"github.com/schollz/croc/v11/src/receivefs"
 )
 
 // testFile là một file mẫu: tên trong manifest và nội dung.
@@ -86,3 +89,15 @@ func folder() []testFile {
 	}
 	return files
 }
+
+func openRootAt(t *testing.T, dir string) *receivefs.Root {
+	t.Helper()
+	root, err := receivefs.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { root.Close() })
+	return root
+}
+
+func itoa(n int) string { return strconv.Itoa(n) }
