@@ -11,6 +11,7 @@
 | `kich-ban-windows.ps1` → `kich-ban-windows.txt` | **Windows**: thư mục tên tiếng Việt, thoát sớm và tắt máy đột ngột, tải tiếp |
 | `mang-yeu.csv` | **Windows**, code thật của `src/swarm`: máy upload yếu và máy ở mạng khác nhau, **trước Phase 8** (`hien-tai` = commit `a21caed5`; `ban-mau` = bản sửa thử, không có trong repo). Đã bỏ một loạt 18 lần đo bản mẫu, vì 6 tiến trình khởi động cùng lúc làm lần đầu của mỗi ca chậm thêm khoảng 11 s |
 | `mang-yeu-sau-phase8.csv` | Như trên, **sau Phase 8**. Đo bằng `TestPerfUneven`, 5 ca chạy lệch nhau 3 s |
+| `nhieu-mang.csv` | **Windows**, `croc group` thật với relay trong tiến trình test: người nhận ở nhiều mạng. `54ba0f47` = trước Phase 9, `5599651d` = sau. Hai bản đo cùng lúc, mỗi ca 3 lần |
 | `ket-qua-windows-phase8.csv` | **Windows**, chương trình thật sau Phase 8: `swarm` có giới hạn 4M, `swarm` và `par` không giới hạn |
 | `log-trich.txt` | Trích log thật, đã che mã nhóm |
 | `mo-hinh/` → `mohinh.csv`, `mohinh-tinh-huong.csv` | **Mô hình** swarm và các cách khác. Không phải code croc |
@@ -44,6 +45,12 @@ Bài đo máy yếu, PowerShell (khoảng 4 phút; thêm `$env:SWARM_CASE = "2 m
 
 ```powershell
 $env:SWARM_PERF = "1"; go test -count=1 -run 'TestPerfUneven$' -v ./src/swarm; Remove-Item Env:SWARM_PERF
+```
+
+Bài đo nhiều mạng (khoảng 1,5 phút):
+
+```powershell
+$env:SWARM_PERF = "1"; go test -count=3 -run 'TestPerfNetworks$' -v ./src/group; Remove-Item Env:SWARM_PERF
 ```
 
 ## Giới hạn

@@ -224,8 +224,21 @@ File 20 MiB. Origin và máy thường upload 4 MiB/s. Đo bằng code thật c�
 
 - **Cái giá:** khi người nhận upload yếu, người gửi phải upload nhiều hơn 1 lần. Lúc đó origin đang rảnh, nên gửi lại vài chunk nhanh hơn là chờ máy yếu.
 - Vẫn còn cách lý tưởng khoảng 2 lần khi có 2 máy yếu.
-- **Không giới hạn tốc độ** thì không thấy khác: file 60 MiB, 40 lần mỗi bản, trung bình 0,33 s (cũ) và 0,29 s (mới). File 200 MiB hay khựng vì ổ đĩa: quá 0,9 s ở 4/22 lần với bản cũ và 10/22 lần với bản mới. Lúc khựng, mọi máy vẫn xin đủ 8 chunk và tổng tốc độ ghi đứng ở khoảng 120 MB/s, nên có vẻ là do ổ đĩa. Chưa chắc chắn hoàn toàn; đo trên nhiều laptop sẽ rõ hơn.
-- H2 sửa ở [Phase 9](03-ke-hoach.md#phase-9-các-mạng-khác-nhau-chia-chunk-cho-nhau).
+- **Không giới hạn tốc độ** thì không thấy khác: file 60 MiB, 40 lần mỗi bản, trung bình 0,33 s (cũ) và 0,29 s (mới). File 200 MiB hay khựng vì ổ đĩa: quá 0,9 s ở 4/22 lần với bản cũ và 11/22 lần với bản mới. Lúc khựng, mọi máy vẫn xin đủ 8 chunk và tổng tốc độ ghi đứng ở khoảng 120 MB/s, nên có vẻ là do ổ đĩa. Chưa chắc chắn hoàn toàn; đo trên nhiều laptop sẽ rõ hơn.
+
+**Sau khi sửa H2 (Phase 9) [M17].** File 20 MiB, mỗi máy upload 4 MiB/s, 3 lần mỗi ca. Lần này đo cả `croc group` (mã nhóm, probe, relay thật), mọi máy và relay trong một tiến trình trên Windows. "Khác mạng" là giả lập: chặn không cho hai máy nối thẳng.
+
+| Trường hợp | Trước | Sau | Origin upload, trước → sau |
+|---|---:|---:|---:|
+| 4 mạng, mỗi mạng 1 máy | 19,0–19,1 s | **4,1 s** | 4,00 → **1,00 lần** |
+| 10 mạng, mỗi mạng 1 máy | 49,1 s | **4,7–5,0 s** | 10,00 → **1,00 lần** |
+| 2 mạng, mỗi mạng 3 máy | 9,1–9,2 s | 7,5–7,7 s | 2,00 → **1,00 lần** |
+| 2 máy cùng LAN với người gửi, 3 máy ở mạng khác | 9,1–9,2 s | 9,1 s | 2,00 → 2,00 lần |
+
+- **Lượng dữ liệu qua relay không đổi:** mỗi mạng ngoài vẫn nhận một bản (4,01 lần với 4 mạng, 10,04 lần với 10 mạng). Chỉ khác ai là người upload.
+- **Ca cuối không nhanh hơn.** Người gửi vẫn upload hai bản: một trong LAN, một ra ngoài. Ngoài thực tế bản trong LAN không tốn đường Internet, nhưng `--throttleUpload` tính chung cả hai.
+- **2 mạng × 3 máy** nhanh hơn ít, vì hai mạng chỉ nối nhau qua một cặp đại diện.
+- Relay chạy trên cùng máy nên không có độ trễ và giới hạn băng thông của relay công cộng. Bốn laptop dùng bốn hotspot vẫn phải đo thật (10.4, lần e).
 
 ### Tình huống khó, chỉ trên mô hình [M6]
 
@@ -252,9 +265,9 @@ File 20 MiB. Origin và máy thường upload 4 MiB/s. Đo bằng code thật c�
 | Chỉ 1 người nhận | Không có ai để chia sẻ | `croc send` |
 | **Mọi máy chung một wifi, không giới hạn tốc độ** | Wifi là môi trường dùng chung: mỗi bản sao giữa hai máy đi máy → router → máy, tốn sóng hai lần, **bất kể ai gửi**. Tổng lượng dữ liệu trên sóng gần như không đổi. *(Lý thuyết, chưa đo; cần nhiều laptop, việc 6.4)* | Swarm vẫn chạy đúng nhưng có thể không nhanh hơn |
 | Mọi người nhận upload rất yếu | Tổng upload cả nhóm nhỏ | Vẫn hơn gửi lần lượt, nhưng ít |
-| **Mỗi người ở một mạng khác nhau** (hiện nay) | Các mạng chưa chia chunk cho nhau (H2) | Bằng `par`, cho tới khi xong Phase 9 |
+| Người gửi có người nhận cùng LAN, và chỉ **một** mạng khác | Người gửi vẫn upload một bản cho mỗi bên (M17). Từ hai mạng ngoài trở lên thì có lợi rõ | Swarm vẫn ít tốn hơn gửi từng người |
 | File rất nhỏ | Thời gian bắt tay lớn hơn thời gian truyền | Bất kỳ |
-| Các máy không nối thẳng được với nhau | Không có đường để chia sẻ; mọi thứ qua relay | Swarm vẫn chạy (đã có test), nhưng không nhanh hơn `par` |
+| Không máy nào nối thẳng được với nhau, và relay cũng từ chối cho các máy nhận gặp nhau | Chỉ còn đường tới người gửi | Swarm vẫn chạy (đã có test), nhưng không nhanh hơn `par` |
 
 **Có lợi rõ nhất khi:** các máy nối dây qua switch (mỗi cổng có băng thông riêng), hoặc người gửi có đường upload hẹp trong khi những người nhận ở cùng mạng nội bộ.
 
@@ -279,7 +292,8 @@ Khi demo trên wifi, dùng `--throttleUpload` để mô phỏng đường upload
 | M14 | Thư mục, thoát sớm, tải tiếp trên Windows | [kich-ban-windows.txt](minh-chung/kich-ban-windows.txt) | `kich-ban-windows.ps1` |
 | M15 | Máy upload yếu, máy ở mạng khác nhau | [mang-yeu.csv](minh-chung/mang-yeu.csv) | `TestPerfUneven` trên commit `a21caed5` |
 | M16 | Như M15, sau Phase 8 | [mang-yeu-sau-phase8.csv](minh-chung/mang-yeu-sau-phase8.csv), [ket-qua-windows-phase8.csv](minh-chung/ket-qua-windows-phase8.csv) | `TestPerfUneven`, xem [README](minh-chung/README.md) |
+| M17 | Người nhận ở nhiều mạng, trước và sau Phase 9 | [nhieu-mang.csv](minh-chung/nhieu-mang.csv) | `TestPerfNetworks`, xem [README](minh-chung/README.md) |
 | M9 | Code thật `src/swarm`, có mã hoá, chưa ghép `croc group` | [swarm-code.csv](minh-chung/swarm-code.csv) | `$env:SWARM_PERF = "1"; go test -run TestPerf -v ./src/swarm` |
 | M7, M8 | Hai lỗi có sẵn L1, L2 (đã sửa) | [log-trich.txt](minh-chung/log-trich.txt) | Xem [kế hoạch](03-ke-hoach.md#lỗi-có-sẵn-cần-sửa) |
 
-Điều kiện đo (trừ M13–M16): ngày 2026-12-23, một máy ảo Linux 2 nhân CPU, relay và mọi máy là các tiến trình trên cùng máy đó. croc build với thẻ `croc_no_tailcat`. `--throttleUpload 4M`.
+Điều kiện đo (trừ M13–M17): ngày 2026-12-23, một máy ảo Linux 2 nhân CPU, relay và mọi máy là các tiến trình trên cùng máy đó. croc build với thẻ `croc_no_tailcat`. `--throttleUpload 4M`.

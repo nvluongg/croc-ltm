@@ -13,9 +13,9 @@
 | Nhánh làm việc | `feat/swarm` (đã push tới `a21caed5`; các commit sau đó mới có trên máy) |
 | **Ngày demo** | **Chủ nhật 10/01/2027.** Ngừng thêm tính năng từ tối 03/01 |
 | Commit nền | `88fe70a4` (croc 11.7.5 + `nvl-group`) |
-| Đã xong | Phase 0–5, và Phase 6 trừ bước 2–4 của việc 6.4 |
+| Đã xong | Phase 0–5, 8, 9; Phase 6 trừ bước 2–4 của việc 6.4 |
 | Lỗi đã sửa | L1, L2 (`c8302f7a`), L3 (`497c53fb`), L4 (`8fb84d71`) |
-| **Tiếp theo** | **[Phase 9](#phase-9-các-mạng-khác-nhau-chia-chunk-cho-nhau)**, việc 9.1. Lịch cả đợt ở [đầu phần 5B](#5b-kế-hoạch-tới-ngày-demo-phase-813) |
+| **Tiếp theo** | **[Phase 10](#phase-10-kiểm-chứng)**: việc 10.1 (`-race` trong Docker) và 10.2, chưa bắt đầu; nhóm đo laptop lần 1 (10.4) ngày 26–27/12. Lịch cả đợt ở [đầu phần 5B](#5b-kế-hoạch-tới-ngày-demo-phase-813) |
 | Đang chờ quyết định | Các mục ở [phần 8](#8-việc-cần-bạn-và-nhóm-chốt) |
 
 ### Bảng tiến độ
@@ -33,8 +33,8 @@ Ký hiệu: ✅ xong · 🔄 đang làm · ⬜ chưa làm · ⏸️ tạm hoãn
 | 5 | Xử lý lỗi, thoát sớm, tải tiếp | 4 | ✅ | `7ad0aa6e`, `d2b95bf8`, `cef5ac09` |
 | 6 | Log, report, đo đạc, thử trên nhiều laptop | 5 | 🔄 6.4: xong bước 1 (Windows), còn bước 2–4 | `795619f8`, `497c53fb`, `8fb84d71` |
 | 7 | Tuỳ chọn cũ: nối thẳng qua Internet, relay phát lại | 6 | ⏸️ không làm, lý do ở Phase 7 | |
-| 8 | Máy mạng yếu không kéo chậm cả nhóm | 6 | ✅ | `d42f1396` và commit kế tiếp |
-| 9 | Các mạng khác nhau chia chunk cho nhau | 8 | ⬜ | |
+| 8 | Máy mạng yếu không kéo chậm cả nhóm | 6 | ✅ | `d42f1396`, `5b526c40` |
+| 9 | Các mạng khác nhau chia chunk cho nhau | 8 | ✅ | `94da13cd`, `5599651d` |
 | 10 | Kiểm chứng: `-race`, mạng ảo Docker, laptop (gồm việc 6.4) | 8, 9 | ⬜ | |
 | 11 | Trang theo dõi trực tiếp | 9 | ⬜ | |
 | 12 | Mở lại nhóm khi người gửi hỏng hoặc đã thoát | 9 | ⬜ | |
@@ -74,6 +74,7 @@ Mỗi phiên thêm **một dòng ở trên cùng**.
 
 | Ngày | Ai | Đã làm | Dừng ở đâu, lưu ý |
 |---|---|---|---|
+| 2026-12-23 | Claude | **Xong Phase 9**: đại diện các mạng gặp nhau qua relay, mỗi chunk chỉ ra Internet một lần. 4 mạng: 19 s → 4,1 s. Sửa `thu-1-may.ps1` cho đường dẫn có dấu cách | Chưa push. Tiếp theo là Phase 10. Phải build lại exe trước buổi đo laptop |
 | 2026-12-23 | Claude | **Xong Phase 8**: xin chunk theo tốc độ từng máy, origin ưu tiên máy biết chia, `join --throttleUpload` | Làm tiếp Phase 9 |
 | 2026-12-23 | Claude | **Đọc lại toàn bộ swarm, tìm ra hai hạn chế nặng và đo được**: máy upload yếu kéo chậm cả nhóm (H1), các mạng khác nhau không chia chunk cho nhau (H2). Viết kế hoạch Phase 8–13 | Chưa sửa code. Bản mẫu cho Phase 8 đã thử ngoài repo, còn làm hỏng 2 test |
 | 2026-12-23 | Claude | **Xong bước 1 của việc 6.4: chạy được trên Windows 11.** Sửa L3, L4; sửa 4 test (xem 6.4); đo trên Windows, thử thư mục tiếng Việt, thoát sớm, tắt máy đột ngột, tải tiếp | Còn bước 2–4, cần người làm trên nhiều laptop. Một lần origin thoát chậm chưa rõ vì sao (xem 6.4). Chưa push |
@@ -222,6 +223,7 @@ Người nhận lặp lại, giữ tối đa 8 yêu cầu đang chờ:
 1. Chỉ xét chunk mình chưa có và chưa xin. Mỗi máy chỉ được xin số chunk nó gửi được trong khoảng 1 s, đo từ các chunk trước (Phase 8).
 2. Chọn chunk **hiếm nhất** trong số các máy nối thẳng. Bằng nhau thì chọn ngẫu nhiên, để mọi người không cùng xin một chunk.
 3. Lấy từ máy có thời gian chờ ngắn nhất; ưu tiên thành viên hơn origin.
+   Chunk lấy được trong LAN luôn đi trước chunk phải lấy qua relay, và không lấy qua relay chunk mà trong LAN đã có máy giữ (Phase 9).
 4. Còn rất ít chunk thì xin cùng lúc từ hai máy (*endgame*, Phase 5).
 
 ### 4.7 Super-seeding
@@ -230,7 +232,7 @@ Nếu origin nói thật là "tôi có đủ mọi chunk", ai cũng xin origin v
 - Origin chỉ **hé lộ** (gửi `HAVE`) cho mỗi người tối đa 4 chunk mà chưa ai có.
 - Người đó tải xong và báo `HAVE` thì origin hé lộ chunk tiếp theo, trừ khi nó đang ôm nhiều chunk chưa chia cho ai (Phase 8).
 - Chunk đã hé lộ mà người giữ nó rớt mạng, và không còn ai có, thì hé lộ lại cho người khác.
-- "Chưa ai có" được tính **riêng cho từng cụm mạng**. Nếu không, khi cụm B đã đủ thì origin tưởng chunk nào cũng có người giữ và bỏ đói cụm A (test hai cụm: 14,5 s → khoảng 2 s sau khi sửa).
+- "Chưa ai có" được tính **riêng cho từng nhóm cụm**: cụm của origin là một nhóm; các cụm khác đã nối nhau qua relay gộp thành một nhóm (Phase 9). Nếu không, khi cụm B đã đủ thì origin tưởng chunk nào cũng có người giữ và bỏ đói cụm A (test hai cụm: 14,5 s → khoảng 2 s sau khi sửa).
 - Máy nào kẹt (2 s không có gì để xin) thì gửi `NEED`, và được hé lộ cả chunk đã có người khác giữ.
 
 ### 4.8 Khi có lỗi
@@ -240,7 +242,8 @@ Nếu origin nói thật là "tôi có đủ mọi chunk", ai cũng xin origin v
 | Chunk sai SHA-256 | Người nhận bỏ chunk, tự ngắt máy đó, báo origin. Origin cấm cả nhóm khi có **từ 2 người** báo (tránh một người vu oan) |
 | Máy rớt | Kênh điều khiển phát hiện sau tối đa 15 s; kết nối chunk đứt thì biết ngay, chuyển sang máy khác |
 | Vào muộn | Origin gửi manifest và danh sách máy; báo cho các máy cũ |
-| Không nối thẳng được với origin | Mỗi cụm mạng khác có hai máy đại diện gặp origin trong một room riêng trên relay, chạy cùng giao thức ở 4.5; các máy còn lại lấy chunk từ hai máy đó |
+| Không nối thẳng được với origin | Mỗi cụm mạng khác có hai máy đại diện gặp origin trong một room riêng trên relay, chạy cùng giao thức ở 4.5; đại diện chính của các cụm cũng gặp nhau (Phase 9); các máy còn lại lấy chunk từ đại diện |
+| Hai cụm không gặp được nhau qua relay | Sau 8 s origin tách chúng ra và gửi riêng cho từng cụm |
 | Probe đi được nhưng firewall chặn cổng swarm | Sau 8 s không nối được với ai thì cũng gặp origin qua relay |
 | Không có thêm chunk nào trong 90 s | Origin coi máy đó là hỏng, để cả nhóm không chờ mãi |
 | Xong | Kiểm tra SHA-256 từng file. Được thoát theo quy tắc ở mục 4.9 |
@@ -582,7 +585,7 @@ Phần viết code không phải chỗ chậm. Chỗ chậm là hẹn đủ ngư
 
 **Trễ thì bỏ theo thứ tự:** 10.6 multicast → 12.4 tự động kế nhiệm → 11.6 phát lại → cả Phase 12. **Không bỏ** Phase 8, 9, 10.4 và 13.
 
-**Quy tắc chung của đợt này:** mỗi việc một commit, có test. Phase 8 và 9 phải qua hết trước buổi đo lần 1, vì đổi cách chọn chunk thì số đo cũ không dùng được nữa. `protocolVersion` tăng **một lần** lên 3 ở Phase 9, và lúc đó thêm luôn các trường mà Phase 11 cần.
+**Quy tắc chung của đợt này:** mỗi việc một commit, có test. Phase 8 và 9 phải qua hết trước buổi đo lần 1, vì đổi cách chọn chunk thì số đo cũ không dùng được nữa. `protocolVersion` giữ nguyên 2 ở Phase 9; có cần tăng không thì xét ở Phase 11.
 
 ---
 
@@ -598,7 +601,7 @@ Phần viết code không phải chỗ chậm. Chỗ chậm là hẹn đủ ngư
 - [x] 8.3 **Chỉ giao tiếp khi đã chia sẻ** (`seeder.go`): chunk vẫn chiếm chỗ của một máy cho tới khi có **máy khác** trong cụm cũng có nó. BitTorrent làm super-seeding theo cách này. Máy ở một mình trong cụm, hoặc đang gửi `NEED`, thì không áp dụng.
 - [x] 8.4 **Không chờ máy im lặng:** chunk chờ quá lâu so với tốc độ của nguồn thì xin nguồn khác, kể cả khi chưa tới cuối. Máy bị ngắt vì im lặng thì khi nối lại chỉ được xin 1 chunk.
 - [x] 8.5 **`croc group join --throttleUpload 256k`**: mỗi thành viên tự giới hạn upload của máy mình. Người dùng 4G cần nó, và nhờ nó mới đo được "một máy yếu" trên laptop thật. Lấy giá trị nhỏ hơn giữa giới hạn này và giới hạn của origin.
-- [x] 8.6 Đưa hai bài đo ([mang-yeu-1.go.txt](minh-chung/mang-yeu-1.go.txt), [mang-yeu-2.go.txt](minh-chung/mang-yeu-2.go.txt)) vào `perf_test.go`, đo lại 3 lần mỗi ca, thêm vào `02-so-sanh.md`.
+- [x] 8.6 Đưa hai bài đo tạm vào `perf_test.go` (`TestPerfUneven`), đo lại 3 lần mỗi ca, thêm vào `02-so-sanh.md`.
 
 **Khác kế hoạch ban đầu:**
 - **8.3 không đo thời gian chia sẻ.** Bản đầu tiên giao chunk theo tốc độ chia đo được, và rơi vào vòng luẩn quẩn: chia chậm → được giao ít → origin ngồi không → cả nhóm chậm (nhóm toàn máy nhanh có lần mất 15 s thay vì 5 s). Bản dùng thật chỉ **so sánh** các máy với nhau: máy nào ôm nhiều chunk chưa chia hơn máy khác từ 2 trở lên thì phải nhường (`mustWait` trong `seeder.go`).
@@ -611,20 +614,29 @@ Phần viết code không phải chỗ chậm. Chỗ chậm là hẹn đủ ngư
 
 ---
 
-### Phase 9: các mạng khác nhau chia chunk cho nhau
+### Phase 9: các mạng khác nhau chia chunk cho nhau ✅
 
-**Nguyên nhân:** `swarmRelayPairs` (`src/group/swarm_origin.go`) chỉ ghép **origin** với đại diện của từng cụm. Đại diện hai cụm khác nhau không gặp nhau, và origin hé lộ mỗi chunk một lần **cho mỗi cụm**. Bốn mạng thì người gửi upload bốn lần, giống `par`. Khi mỗi người ở một mạng, người gửi cũng không thoát sớm được, vì máy chưa xong không nối tới hai thành viên đủ dữ liệu nào.
+**Nguyên nhân:** `swarmRelayPairs` (lúc đó ở `src/group/swarm_origin.go`) chỉ ghép **origin** với đại diện của từng cụm. Đại diện hai cụm khác nhau không gặp nhau, và origin hé lộ mỗi chunk một lần **cho mỗi cụm**. Bốn mạng thì người gửi upload bốn lần, giống `par`. Khi mỗi người ở một mạng, người gửi cũng không thoát sớm được, vì máy chưa xong không nối tới hai thành viên đủ dữ liệu nào.
 
 **Thiết kế:** mỗi cụm có một đại diện chính và một dự phòng (cụm của origin thì origin là đại diện chính). Đại diện các cụm gặp nhau từng cặp qua room trên relay, dùng lại `relayMeeting`. Chunk mới từ một cụm đi sang cụm khác qua đại diện, rồi lan trong LAN. Tổng dữ liệu qua relay **không tăng**: mỗi cụm vẫn nhận một bản, chỉ khác người upload.
 
-- [ ] 9.1 Tách phần chọn cặp thành hàm thuần `relayPlan(clusters)`, có test bảng: 1, 2, 4, 10 cụm; cụm một máy; đại diện rớt.
-- [ ] 9.2 Giới hạn số room: tới 5 cụm thì mọi đại diện chính gặp nhau; nhiều hơn thì mỗi cụm chỉ nối vài cụm khác (vòng tròn thêm đường tắt), sao cho mỗi máy có tối đa 6 kết nối qua relay. Lý do: relay công cộng cho 30 lượt vào room mỗi phút mỗi IP và tối đa 128 room.
-- [ ] 9.3 Origin coi các cụm đã nối qua relay là **một nhóm** khi hé lộ chunk. Cụm nào chưa nối được với cụm khác thì vẫn tính riêng như hiện nay.
-- [ ] 9.4 Picker biết nguồn nào ở LAN, nguồn nào qua relay: ưu tiên LAN → thành viên qua relay → origin. Đại diện dự phòng chỉ xin qua relay khi trong LAN không còn gì để xin, để một chunk không đi qua relay hai lần vào cùng một cụm.
-- [ ] 9.5 Test bằng relay thật chạy trong test: 4 mạng, mỗi mạng một máy; 2 mạng có 3 máy, tắt đại diện chính giữa chừng; relay từ chối vì quá lượt; người gửi thoát sớm khi các máy khác mạng. `TestSwarmTwoClusters` và `TestSwarmPortBlockedUsesRelay` giữ nguyên điều kiện.
-- [ ] 9.6 Tăng `protocolVersion` lên 3, thêm vào tin tiến độ danh sách `chunk nào, nhận từ ai` kể từ tin trước (cho Phase 11).
+- [x] 9.1 Tách phần chọn cặp thành hàm thuần `relayPlan(clusters)`, có test bảng: 1, 2, 4, 10 cụm; cụm một máy; đại diện rớt.
+- [x] 9.2 Giới hạn số room: tới 5 cụm thì mọi đại diện chính gặp nhau; nhiều hơn thì mỗi cụm chỉ nối vài cụm khác (vòng tròn thêm đường tắt), sao cho mỗi máy có tối đa 6 kết nối qua relay. Lý do: relay công cộng cho 30 lượt vào room mỗi phút mỗi IP và tối đa 128 room.
+- [x] 9.3 Origin coi các cụm đã nối qua relay là **một nhóm** khi hé lộ chunk. Cụm nào chưa nối được với cụm khác thì vẫn tính riêng như hiện nay.
+- [x] 9.4 Picker biết nguồn nào ở LAN, nguồn nào qua relay: ưu tiên LAN → thành viên qua relay → origin. Đại diện dự phòng chỉ xin qua relay khi trong LAN không còn gì để xin, để một chunk không đi qua relay hai lần vào cùng một cụm.
+- [x] 9.5 Test bằng relay thật chạy trong test: 4 mạng, mỗi mạng một máy; 2 mạng có 3 máy, tắt đại diện chính giữa chừng; relay từ chối vì quá lượt; người gửi thoát sớm khi các máy khác mạng. `TestSwarmTwoClusters` và `TestSwarmPortBlockedUsesRelay` giữ nguyên điều kiện.
+- [ ] 9.6 *(dời sang Phase 11)* Tăng `protocolVersion` lên 3, thêm vào tin tiến độ danh sách `chunk nào, nhận từ ai` kể từ tin trước (cho Phase 11).
 
-**Xong khi:** 4 máy ở 4 mạng, 20 MiB, 4 MiB/s: origin upload ≤ 1,3 lần (hiện 4,00), thời gian ≤ 8 s (hiện 20 s). Đo với relay chạy trên cùng máy.
+**Khác kế hoạch ban đầu:**
+- **9.3: cụm của origin luôn là nhóm riêng**, chỉ gộp các cụm bên ngoài với nhau. Gửi trong LAN không tốn Internet, nên không cần tiết kiệm. Các cụm ngoài được gộp ngay từ đầu; quá 8 s (`swarmNoLinkLimit`) mà không nối được, hoặc mất nối chừng ấy lâu, thì tách ra để origin gửi riêng.
+- **9.2:** thực tế mỗi máy chỉ có tối đa 4 kết nối với các đại diện khác, cộng 1 với origin. Hai người nhận chờ 0,3 s rồi mới gặp nhau, để cặp có origin vào relay trước.
+- **Đại diện dự phòng chỉ gặp origin**, không gặp các cụm khác. Đại diện chính rớt thì origin tính lại và máy dự phòng lên thay.
+- **Không tăng `protocolVersion`:** Phase 9 không đổi định dạng tin nào. Dù vậy, khi đo thì mọi máy vẫn nên dùng cùng một bản build.
+- **`TestSwarmTwoClusters` đổi cách đo, giữ nguyên mức (1–1,5 lần):** trước đếm byte cụm B nhận *từ origin*, nay đếm byte thật *đi qua relay*, vì cụm B có thể nhận từ đại diện của cụm A. Cách đo mới bắt được một lỗi: máy cùng LAN với origin kéo chunk ngược về qua relay (1,6–1,85 lần). Đã sửa trong `source` (`picker.go`).
+
+**Test:** `src/group/swarm_relay_test.go` (4 mạng; đại diện tắt đột ngột; relay từ chối các máy nhận; người gửi thoát sớm khi mỗi máy một mạng; `TestRelayPlan` với 2–30 mạng) và `TestPickLANBeforeRelay`.
+
+**Kết quả** (20 MiB, 4 MiB/s, 3 lần; [bảng đầy đủ](02-so-sanh.md#hai-hạn-chế-nặng-đo-ngày-2026-12-23-m15)): 4 mạng 4,1 s, origin upload 1,00 lần (mục tiêu: ≤ 8 s, ≤ 1,3 lần). 10 mạng 49,1 → 4,8 s. **Không nhanh hơn** khi người gửi có người nhận cùng LAN và chỉ một mạng ngoài. Phase 8 không chậm đi (`TestPerfUneven`). `go test ./...`: 34 test hỏng, trùng hoàn toàn với croc gốc 11.7.5.
 
 ---
 
@@ -648,6 +660,7 @@ Phần viết code không phải chỗ chậm. Chỗ chậm là hẹn đủ ngư
 
 `croc group send --mode swarm --ui` mở một trang web trên máy người gửi, chiếu lên màn hình lúc demo.
 
+- [ ] 11.0 Làm việc 9.6: thêm vào tin tiến độ danh sách `chunk nào, nhận từ ai` kể từ tin trước.
 - [ ] 11.1 Máy chủ HTTP trong chương trình (`net/http`), chỉ nghe `127.0.0.1`. Cập nhật mỗi giây bằng Server-Sent Events: một kết nối HTTP giữ mở, máy chủ đẩy dữ liệu xuống.
 - [ ] 11.2 Trang gồm: các máy xếp theo cụm mạng, mũi tên dày theo tốc độ, nét khác nhau cho LAN và relay; **bản đồ chunk** của từng máy, tô màu theo nguồn; người gửi đã upload mấy lần; các sự kiện (máy rớt, chunk giả, bàn giao).
 - [ ] 11.3 Một file HTML nhúng vào exe (`go:embed`), không tải gì từ Internet, vì lúc demo có thể không có mạng.
