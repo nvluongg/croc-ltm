@@ -104,6 +104,10 @@ func (p *Picker) Finished(id, c int, ok bool) {
 	}
 }
 
+// Got: đã có chunk c, không cần biết từ đâu. Yêu cầu đang chờ chunk đó (nếu có)
+// vẫn được tính cho tới khi Finished.
+func (p *Picker) Got(c int) { p.mine.Set(c) }
+
 // Inflight là tổng số chunk đang xin.
 func (p *Picker) Inflight() int { return len(p.requested) }
 

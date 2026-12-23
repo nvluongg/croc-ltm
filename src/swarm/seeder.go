@@ -91,8 +91,8 @@ func (s *Seeder) PeerHas(id, c int) {
 // PeerHas, PeerLeft.
 //
 // need = true khi máy đó báo đang kẹt (NEED). Lúc này, nếu không còn chunk mới
-// thì origin hé lộ cả chunk đã có người khác giữ, hoặc chunk hé lộ quá lâu mà
-// chưa ai tải xong. Origin phải gửi lại vài chunk, đổi lại máy đó không bị kẹt.
+// thì origin hé lộ cả chunk đã có người khác giữ mà không ai đang tải, hoặc chunk
+// hé lộ quá lâu mà chưa ai tải xong. Origin phải gửi lại vài chunk, đổi lại máy đó không bị kẹt.
 func (s *Seeder) Reveal(id int, now time.Time, need bool) []int {
 	peer := s.peers[id]
 	if peer == nil {
@@ -116,7 +116,9 @@ func (s *Seeder) Reveal(id int, now time.Time, need bool) []int {
 		if _, already := peer.revealed[c]; already || peer.have.Has(c) {
 			continue
 		}
-		if s.holders[c] > 0 || s.stuck(c, now) {
+		// Có máy khác đang tải c thì chờ: rất có thể sắp lấy được từ máy đó. Nếu
+		// không, hai máy cùng kẹt sẽ cùng tải một chunk từ origin.
+		if s.pending[c] == 0 && s.holders[c] > 0 || s.stuck(c, now) {
 			reveal(c)
 		}
 	}

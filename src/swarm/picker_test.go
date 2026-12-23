@@ -167,6 +167,9 @@ func TestSeederHelpsStuckPeer(t *testing.T) {
 	// Máy 2 kẹt: chunk 0 đã có máy 1 giữ (nhưng máy 2 không nối được tới máy 1)
 	// thì hé lộ ngay; chunk 1 máy 1 mới bắt đầu tải thì chưa.
 	wantReveal(t, s.Reveal(2, t0.Add(time.Second), true), 0)
-	wantReveal(t, s.Reveal(2, t0.Add(11*time.Second), true), 1)
-	wantReveal(t, s.Reveal(2, t0.Add(12*time.Second), true)) // không lặp lại
+	wantReveal(t, s.Reveal(2, t0.Add(10500*time.Millisecond), true), 1)
+	wantReveal(t, s.Reveal(2, t0.Add(10600*time.Millisecond), true)) // không lặp lại
+	// Máy 3 cũng kẹt: chunk 0 và 1 máy 2 đang tải thì chờ, lấy chunk khác trước.
+	s.PeerJoined(3)
+	wantReveal(t, s.Reveal(3, t0.Add(10600*time.Millisecond), true), 2, 3)
 }
