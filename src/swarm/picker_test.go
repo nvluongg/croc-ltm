@@ -1,0 +1,172 @@
+package swarm
+
+import (
+	"math/rand/v2"
+	"slices"
+	"testing"
+	"time"
+)
+
+func testPicker(chunks, maxPerPeer int) *Picker {
+	return NewPicker(NewBitfield(chunks), maxPerPeer, rand.New(rand.NewPCG(1, 2)))
+}
+
+// give nối máy id và báo nó có các chunk cho trước.
+func give(p *Picker, id int, origin bool, chunks ...int) {
+	p.AddPeer(id, origin)
+	for _, c := range chunks {
+		p.PeerHas(id, c)
+	}
+}
+
+func wantPick(t *testing.T, p *Picker, chunk, peer int) {
+	t.Helper()
+	gotChunk, gotPeer, ok := p.Pick()
+	if !ok || gotChunk != chunk || gotPeer != peer {
+		t.Fatalf("chọn chunk %d từ máy %d (%v), mong đợi chunk %d từ máy %d", gotChunk, gotPeer, ok, chunk, peer)
+	}
+}
+
+func wantNone(t *testing.T, p *Picker) {
+	t.Helper()
+	if c, id, ok := p.Pick(); ok {
+		t.Fatalf("chọn chunk %d từ máy %d, mong đợi không có gì", c, id)
+	}
+}
+
+func TestPickRarestFirst(t *testing.T) {
+	p := testPicker(4, 4)
+	give(p, 1, false, 0, 1, 2)
+	give(p, 2, false, 0, 1)
+	give(p, 3, false, 0)
+	wantPick(t, p, 2, 1) // chỉ máy 1 có
+	p.Requested(1, 2)
+	wantPick(t, p, 1, 2) // hai máy có; máy 2 rảnh hơn
+	p.Requested(2, 1)
+	wantPick(t, p, 0, 3) // ba máy có; máy 3 rảnh nhất
+	p.Requested(3, 0)
+	wantNone(t, p) // chunk 3 chưa ai có, các chunk khác đang xin
+	if p.Inflight() != 3 {
+		t.Errorf("Inflight = %d", p.Inflight())
+	}
+}
+
+func TestPickSkipsBusyPeersAndOwnChunks(t *testing.T) {
+	mine := NewBitfield(3)
+	mine.Set(0)
+	p := NewPicker(mine, 1, rand.New(rand.NewPCG(1, 2)))
+	give(p, 1, false, 0, 1, 2)
+	c, _, ok := p.Pick()
+	if !ok || c == 0 {
+		t.Fatalf("chọn chunk %d, %v", c, ok)
+	}
+	p.Requested(1, c)
+	wantNone(t, p) // máy 1 đã đầy chỗ
+	p.Finished(1, c, true)
+	wantPick(t, p, 3-c, 1)
+}
+
+func TestPickPrefersMembersOverOrigin(t *testing.T) {
+	p := testPicker(1, 4)
+	give(p, 0, true, 0)
+	give(p, 5, false, 0)
+	p.peers[5].inflight = 3 // bận hơn origin nhưng vẫn được ưu tiên
+	wantPick(t, p, 0, 5)
+	p.peers[5].inflight = 4
+	wantPick(t, p, 0, 0)
+}
+
+func TestPickAfterPeerFailsOrLeaves(t *testing.T) {
+	p := testPicker(1, 4)
+	give(p, 1, false, 0)
+	give(p, 2, false, 0)
+	p.Requested(1, 0)
+	p.Finished(1, 0, false) // máy 1 từ chối
+	wantPick(t, p, 0, 2)
+	p.Requested(2, 0)
+	wantNone(t, p)
+	p.RemovePeer(2)
+	wantNone(t, p) // không còn ai có
+	if p.Inflight() != 0 || p.holders[0] != 0 {
+		t.Fatalf("còn %d yêu cầu, %d máy giữ", p.Inflight(), p.holders[0])
+	}
+	p.PeerHas(1, 0)
+	wantPick(t, p, 0, 1) // máy 1 báo lại là đã có
+	p.Finished(1, 0, true)
+	p.Finished(9, 0, true) // máy lạ, không được xin: bỏ qua
+	if p.mine.Has(0) {
+		t.Error("đánh dấu đã có chunk mà chưa từng xin")
+	}
+}
+
+// Nhiều chunk hiếm như nhau thì phải chọn khác nhau, nếu không mọi máy sẽ cùng
+// tải một chunk và không có gì để trao đổi.
+func TestPickSpreadsTies(t *testing.T) {
+	const chunks, rounds = 8, 4000
+	p := testPicker(chunks, 4)
+	give(p, 1, false, 0, 1, 2, 3, 4, 5, 6, 7)
+	counts := make([]int, chunks)
+	for range rounds {
+		c, _, _ := p.Pick()
+		counts[c]++
+	}
+	for c, n := range counts {
+		if n < rounds/chunks*7/10 || n > rounds/chunks*13/10 {
+			t.Errorf("chunk %d được chọn %d lần trong %d, mong đợi khoảng %d", c, n, rounds, rounds/chunks)
+		}
+	}
+}
+
+var t0 = time.Unix(1000, 0)
+
+func wantReveal(t *testing.T, got []int, want ...int) {
+	t.Helper()
+	if !slices.Equal(got, want) {
+		t.Fatalf("hé lộ %v, mong đợi %v", got, want)
+	}
+}
+
+func TestSeederRevealsEachChunkOnce(t *testing.T) {
+	s := NewSeeder(5, 2, time.Minute)
+	s.PeerJoined(1)
+	s.PeerJoined(2)
+	wantReveal(t, s.Reveal(1, t0, false), 0, 1)
+	wantReveal(t, s.Reveal(1, t0, false)) // cửa sổ đã đầy
+	wantReveal(t, s.Reveal(2, t0, false), 2, 3)
+	s.PeerHas(1, 0)
+	s.PeerHas(1, 0) // báo trùng không được tính hai lần
+	wantReveal(t, s.Reveal(1, t0, false), 4)
+	s.PeerHas(2, 0) // máy 2 lấy chunk 0 từ máy 1: không mở thêm chỗ
+	wantReveal(t, s.Reveal(2, t0, false))
+}
+
+func TestSeederRevealsAgainAfterLoss(t *testing.T) {
+	s := NewSeeder(3, 3, time.Minute)
+	s.PeerJoined(1)
+	s.PeerJoined(2)
+	wantReveal(t, s.Reveal(1, t0, false), 0, 1, 2)
+	s.PeerHas(1, 0)
+	s.PeerHas(2, 0) // chunk 0 có hai máy giữ
+	s.PeerHas(1, 1) // chunk 1 chỉ máy 1 giữ; chunk 2 máy 1 đang tải
+	s.PeerLeft(1)
+	s.PeerLeft(1)
+	wantReveal(t, s.Reveal(2, t0, false), 1, 2)
+	wantReveal(t, s.Reveal(1, t0, false)) // đã rớt
+}
+
+func TestSeederHelpsStuckPeer(t *testing.T) {
+	s := NewSeeder(4, 2, 10*time.Second)
+	s.PeerJoined(1)
+	s.PeerJoined(2)
+	wantReveal(t, s.Reveal(1, t0, false), 0, 1)
+	wantReveal(t, s.Reveal(2, t0, true), 2, 3) // còn chunk mới thì ưu tiên chunk mới
+	s.PeerHas(1, 0)
+	s.PeerHas(2, 2)
+	s.PeerHas(2, 3)
+	wantReveal(t, s.Reveal(2, t0, false))
+	// Máy 2 kẹt: chunk 0 đã có máy 1 giữ (nhưng máy 2 không nối được tới máy 1)
+	// thì hé lộ ngay; chunk 1 máy 1 mới bắt đầu tải thì chưa.
+	wantReveal(t, s.Reveal(2, t0.Add(time.Second), true), 0)
+	wantReveal(t, s.Reveal(2, t0.Add(11*time.Second), true), 1)
+	wantReveal(t, s.Reveal(2, t0.Add(12*time.Second), true)) // không lặp lại
+}
