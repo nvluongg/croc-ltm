@@ -190,6 +190,13 @@ type swarmProgressMsg struct {
 	FromOrigin  int64 `json:"fromOrigin"`  // byte nhận đúng từ origin
 	FromMembers int64 `json:"fromMembers"` // byte nhận đúng từ các member khác
 	Sent        int64 `json:"sent"`        // byte đã gửi cho máy khác
+	// Relayed: các máy trong Connected nối qua relay. Got: các chunk có được kể từ
+	// tin trước, xếp thành từng cặp [chunk, nhận từ ai, chunk, nhận từ ai, ...];
+	// "ai" là swarm.Held nếu chunk có sẵn từ lần tải trước. Cả hai chỉ để hiển thị
+	// (ui.go). Bản cũ không gửi và bỏ qua hai trường này, nên không cần tăng
+	// protocolVersion.
+	Relayed []int `json:"relayed,omitempty"`
+	Got     []int `json:"got,omitempty"`
 }
 
 // swarmBadMsg: member → origin, máy Peer vừa gửi chunk sai SHA-256.

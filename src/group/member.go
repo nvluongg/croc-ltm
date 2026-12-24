@@ -88,7 +88,8 @@ type member struct {
 	received  string                     // đường dẫn file đã nhận đủ và đúng
 	tampered  string                     // bản sao bị sửa (demo), tạo một lần
 
-	printMu sync.Mutex // nhiều goroutine cùng in: khóa để các dòng không lẫn vào nhau
+	printMu sync.Mutex  // nhiều goroutine cùng in: khóa để các dòng không lẫn vào nhau
+	status  *statusLine // thanh tiến độ (statusline.go); nil nếu không phải terminal
 }
 
 // runningAssignment là lượt đang nhận.
@@ -133,7 +134,9 @@ func RunMember(ctx context.Context, cfg MemberConfig) (*MemberResult, error) {
 		leaveSignal:   make(chan struct{}, 1),
 		leaveWhenDone: cfg.LeaveWhenDone,
 		ownLimiter:    ownLimiter,
+		status:        newStatusLine(out),
 	}
+	defer mem.showStatus("")
 	defer mem.cleanTemp()
 	if mem.corrupt {
 		mem.printf("[DEMO] Máy này sẽ CỐ Ý SỬA 1 BYTE khi gửi tiếp cho người khác (--corrupt-forward).")
@@ -769,5 +772,20 @@ func (mem *member) clearSending(id int) {
 func (mem *member) printf(format string, args ...any) {
 	mem.printMu.Lock()
 	defer mem.printMu.Unlock()
+	mem.status.clear()
 	fmt.Fprintf(mem.out, "%s  %s\n", time.Now().Format("15:04:05"), fmt.Sprintf(format, args...))
+}
+
+// showStatus vẽ lại thanh tiến độ; "" = xóa.
+func (mem *member) showStatus(text string) {
+	mem.printMu.Lock()
+	defer mem.printMu.Unlock()
+	if mem.status == nil {
+		return
+	}
+	if text == "" {
+		mem.status.clear()
+	} else {
+		mem.status.draw(text)
+	}
 }

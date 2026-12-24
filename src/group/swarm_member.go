@@ -47,6 +47,9 @@ type memberSwarm struct {
 	failed     chan error // lỗi không đi tiếp được, để runSolo dừng
 	leave      leaveState
 	work       sync.WaitGroup
+
+	reportMu sync.Mutex // giữ trong lúc gửi tin tiến độ, để các tin tới đúng thứ tự
+	reported int        // đã kể cho origin bao nhiêu chunk (Node.Arrivals)
 }
 
 // openSwarmPort mở cổng để máy khác nối tới. Mở trước khi biết chế độ, vì số cổng
@@ -264,8 +267,9 @@ func (mem *member) runSwarm(ctx context.Context) {
 		time.Since(started).Seconds(), mibText(progress.FromOrigin), mibText(progress.FromMembers), dest)
 	mem.printf("    Máy này đang giúp gửi tiếp cho các máy khác.")
 	// Lỗi gửi thì bỏ qua: origin đã thoát, máy này đang tự chạy (runSolo).
-	_ = mem.ctl.send(message.TypeGroupSwarmDone, swarmDoneMsg{
-		ManifestID: manifest.ID(), DurationMs: time.Since(started).Milliseconds(), Progress: progress,
+	duration := time.Since(started).Milliseconds()
+	_ = mem.sendProgress(node, func(p swarmProgressMsg) error {
+		return mem.ctl.send(message.TypeGroupSwarmDone, swarmDoneMsg{ManifestID: manifest.ID(), DurationMs: duration, Progress: p})
 	})
 	if mem.leaveWhenDone {
 		select {
@@ -276,7 +280,7 @@ func (mem *member) runSwarm(ctx context.Context) {
 }
 
 func swarmProgressOf(stats swarm.Stats) swarmProgressMsg {
-	p := swarmProgressMsg{Have: stats.Have, Connected: stats.Connected}
+	p := swarmProgressMsg{Have: stats.Have, Connected: stats.Connected, Relayed: stats.Relayed}
 	for from, bytes := range stats.Received {
 		if from == originID {
 			p.FromOrigin += bytes
@@ -290,11 +294,32 @@ func swarmProgressOf(stats swarm.Stats) swarmProgressMsg {
 	return p
 }
 
-// reportSwarmProgress báo tiến độ cho origin mỗi giây, in ra màn hình mỗi 5 giây.
+// sendProgress gửi tiến độ kèm các chunk vừa nhận, qua hàm send. Kể hết một lần được:
+// file nào cũng có tối đa swarm.MaxChunks chunk.
+func (mem *member) sendProgress(node *swarm.Node, send func(swarmProgressMsg) error) error {
+	s := mem.swarm
+	s.reportMu.Lock()
+	defer s.reportMu.Unlock()
+	fresh := node.Arrivals(s.reported)
+	p := swarmProgressOf(node.Stats())
+	for _, a := range fresh {
+		p.Got = append(p.Got, a.Chunk, a.From)
+	}
+	err := send(p)
+	if err == nil {
+		s.reported += len(fresh)
+	}
+	return err
+}
+
+// reportSwarmProgress báo tiến độ cho origin mỗi giây, và hiện ra màn hình: một thanh
+// tiến độ cập nhật mỗi giây, hoặc mỗi 5 giây một dòng nếu không phải terminal.
 func (mem *member) reportSwarmProgress(ctx context.Context) {
 	ticker := time.NewTicker(swarmProgressEvery)
 	defer ticker.Stop()
 	printed := time.Now()
+	var meter speedMeter
+	meter.add(printed, 0)
 	for {
 		select {
 		case <-ctx.Done():
@@ -308,8 +333,18 @@ func (mem *member) reportSwarmProgress(ctx context.Context) {
 			return
 		}
 		stats := node.Stats()
-		_ = mem.ctl.send(message.TypeGroupSwarmProgress, swarmProgressOf(stats)) // hỏng thì loop sẽ thấy
-		if stats.Have < stats.Total && time.Since(printed) >= swarmPrintEvery {
+		_ = mem.sendProgress(node, func(p swarmProgressMsg) error { // hỏng thì loop sẽ thấy
+			return mem.ctl.send(message.TypeGroupSwarmProgress, p)
+		})
+		if stats.Have == stats.Total {
+			continue
+		}
+		if mem.status != nil {
+			p := swarmProgressOf(stats)
+			mem.showStatus(swarmStatusText(stats, mem.welcome.Size, meter.add(time.Now(), p.FromOrigin+p.FromMembers)))
+			continue
+		}
+		if time.Since(printed) >= swarmPrintEvery {
 			printed = time.Now()
 			mem.printf("[↓] %d%% (%d/%d chunk), đang nối %d máy.", 100*stats.Have/stats.Total, stats.Have, stats.Total, len(stats.Connected))
 		}

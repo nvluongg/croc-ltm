@@ -25,6 +25,8 @@ const (
 	maxSwarmManifest   = 8 << 20   // manifest lớn nhất (JSON) mà member chấp nhận
 	swarmProgressEvery = time.Second
 	swarmPrintEvery    = 5 * time.Second
+	// swarmHeld: "máy gửi" của chunk đã có sẵn từ lần tải trước.
+	swarmHeld = swarm.Held
 	// swarmManifestIDShown: số ký tự của mã manifest dùng làm tên thư mục tạm.
 	swarmManifestIDShown = 16
 )
