@@ -17,6 +17,7 @@
 | `ket-qua-windows-phase8.csv` | **Windows**, chương trình thật sau Phase 8: `swarm` có giới hạn 4M, `swarm` và `par` không giới hạn |
 | `chi-phi-ui.csv` | **Windows**: thời gian gửi khi có và không có trang theo dõi `--ui` |
 | `luu-file-cham.txt` | **Windows**: từng bước lưu file ở một lần chạy bị chậm 36 s |
+| `mo-lai-nhom.sh` → `mo-lai-nhom.txt` | **Windows**, chương trình thật: giết người gửi giữa chừng rồi mở lại nhóm bằng cùng mã, với relay nới giới hạn và relay mặc định |
 | `log-trich.txt` | Trích log thật, đã che mã nhóm |
 | `mo-hinh/` → `mohinh.csv`, `mohinh-tinh-huong.csv` | **Mô hình** swarm và các cách khác. Không phải code croc |
 | `swarm-code.csv` | Code thật của `src/swarm` (có mã hoá), mọi máy trong một tiến trình. Chạy lại: đặt `SWARM_PERF=1` rồi `go test -run TestPerf -v ./src/swarm` |

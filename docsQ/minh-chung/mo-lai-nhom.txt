@@ -1,0 +1,80 @@
+Thử bằng chương trình thật trên Windows 11, ngày 2026-12-24 (script: mo-lai-nhom.sh).
+File 38,1 MiB, 3 máy nhận, mọi máy trên một laptop. Giết tiến trình người gửi sau khoảng 8 s,
+rồi mở lại bằng --reuse-code từ một bản sao của file. SHA-256 của cả 3 máy khớp ở cả hai lần.
+Đã bỏ địa chỉ IP và mã nhóm.
+
+
+=== RELAY NỚI GIỚI HẠN (--source-join-limit 600 --room-join-limit 60)
+--- máy nhận may-1
+19:28:50  Mã kiểm tra dữ liệu: f81e-bf3b-5251-b2f9 (máy nào cũng phải thấy đúng mã này).
+19:28:50  [↓] Bắt đầu trao đổi chunk với 3 máy...
+19:28:59  [!] Mất kết nối với người gửi (EOF). Tiếp tục trao đổi với các thành viên khác.
+19:29:11  [!] Không còn máy nào gửi tiếp được. Chờ thêm tối đa 5 phút: ai có đủ dữ liệu thì đặt CROC_SECRET bằng mã nhóm cũ rồi chạy `croc group send --mode swarm --reuse-code` với đúng file (hoặc thư mục) đó.
+19:29:15  [↻] Đã nối lại với người gửi (giờ là thành viên #1). Đang chờ bắt đầu lại; phần đã tải được giữ nguyên.
+19:29:17  [↓] Bắt đầu trao đổi chunk với 3 máy...
+19:29:22  [✓] Đã nhận đủ, SHA-256 khớp (4.6 s): 7.1 MiB từ origin, 13.5 MiB từ thành viên khác. Lưu tại m1\phim.bin
+--- máy nhận may-2
+19:28:50  Mã kiểm tra dữ liệu: f81e-bf3b-5251-b2f9 (máy nào cũng phải thấy đúng mã này).
+19:28:50  [↓] Bắt đầu trao đổi chunk với 3 máy...
+19:28:59  [!] Mất kết nối với người gửi (EOF). Tiếp tục trao đổi với các thành viên khác.
+19:29:11  [!] Không còn máy nào gửi tiếp được. Chờ thêm tối đa 5 phút: ai có đủ dữ liệu thì đặt CROC_SECRET bằng mã nhóm cũ rồi chạy `croc group send --mode swarm --reuse-code` với đúng file (hoặc thư mục) đó.
+19:29:16  [↻] Đã nối lại với người gửi (giờ là thành viên #2). Đang chờ bắt đầu lại; phần đã tải được giữ nguyên.
+19:29:17  [↓] Bắt đầu trao đổi chunk với 3 máy...
+19:29:22  [✓] Đã nhận đủ, SHA-256 khớp (4.6 s): 6.8 MiB từ origin, 13.9 MiB từ thành viên khác. Lưu tại m2\phim.bin
+--- máy nhận may-3
+19:28:50  Mã kiểm tra dữ liệu: f81e-bf3b-5251-b2f9 (máy nào cũng phải thấy đúng mã này).
+19:28:50  [↓] Bắt đầu trao đổi chunk với 3 máy...
+19:28:59  [!] Mất kết nối với người gửi (EOF). Tiếp tục trao đổi với các thành viên khác.
+19:29:11  [!] Không còn máy nào gửi tiếp được. Chờ thêm tối đa 5 phút: ai có đủ dữ liệu thì đặt CROC_SECRET bằng mã nhóm cũ rồi chạy `croc group send --mode swarm --reuse-code` với đúng file (hoặc thư mục) đó.
+19:29:17  [↻] Đã nối lại với người gửi (giờ là thành viên #3). Đang chờ bắt đầu lại; phần đã tải được giữ nguyên.
+19:29:17  [↓] Bắt đầu trao đổi chunk với 3 máy...
+19:29:22  [✓] Đã nhận đủ, SHA-256 khớp (4.6 s): 6.8 MiB từ origin, 13.9 MiB từ thành viên khác. Lưu tại m3\phim.bin
+--- người mở lại
+19:29:03  Đang kiểm tra nhóm đã có người gửi chưa...
+Mã kiểm tra dữ liệu: f81e-bf3b-5251-b2f9 (máy nào cũng phải thấy đúng mã này)
+19:29:15  [+] Thành viên #1 may-1 đã vào nhóm. Hiện có 1 thành viên.
+19:29:16  [+] Thành viên #2 may-2 đã vào nhóm. Hiện có 2 thành viên.
+19:29:17  [+] Thành viên #3 may-3 đã vào nhóm. Hiện có 3 thành viên.
+19:29:17  === Bắt đầu (đủ 3 thành viên): chế độ swarm, 3 thành viên ===
+19:29:22  [✓] #3 may-3 nhận đủ sau 4.6 s, SHA-256 khớp: 6.8 MiB từ origin, 13.9 MiB từ thành viên khác
+19:29:22  [✓] #2 may-2 nhận đủ sau 4.6 s, SHA-256 khớp: 6.8 MiB từ origin, 13.9 MiB từ thành viên khác
+19:29:22  [✓] #1 may-1 nhận đủ sau 4.6 s, SHA-256 khớp: 7.1 MiB từ origin, 13.5 MiB từ thành viên khác
+=== Hoàn tất sau 4.6 s (chế độ swarm) ===
+Origin upload 20.6 MiB (0.54 lần cỡ dữ liệu). Các thành viên upload 41.3 MiB.
+
+=== RELAY MẶC ĐỊNH (30 lượt vào room mỗi phút cho mỗi IP, như relay công cộng)
+--- máy nhận may-1
+19:28:50  Mã kiểm tra dữ liệu: 0d1b-1329-64fb-5c96 (máy nào cũng phải thấy đúng mã này).
+19:28:50  [↓] Bắt đầu trao đổi chunk với 3 máy...
+19:28:58  [!] Mất kết nối với người gửi (EOF). Tiếp tục trao đổi với các thành viên khác.
+19:29:06  [↻] Đã nối lại với người gửi (giờ là thành viên #2). Đang chờ bắt đầu lại; phần đã tải được giữ nguyên.
+19:29:53  [↓] Bắt đầu trao đổi chunk với 3 máy...
+19:29:58  [✓] Đã nhận đủ, SHA-256 khớp (4.8 s): 7.5 MiB từ origin, 13.9 MiB từ thành viên khác. Lưu tại m1\phim.bin
+--- máy nhận may-2
+19:28:50  Mã kiểm tra dữ liệu: 0d1b-1329-64fb-5c96 (máy nào cũng phải thấy đúng mã này).
+19:28:50  [↓] Bắt đầu trao đổi chunk với 3 máy...
+19:28:58  [!] Mất kết nối với người gửi (EOF). Tiếp tục trao đổi với các thành viên khác.
+19:29:09  [!] Không còn máy nào gửi tiếp được. Chờ thêm tối đa 5 phút: ai có đủ dữ liệu thì đặt CROC_SECRET bằng mã nhóm cũ rồi chạy `croc group send --mode swarm --reuse-code` với đúng file (hoặc thư mục) đó.
+19:29:14  [!] Relay đang giới hạn số lần vào room, nên có thể mất thêm khoảng 1 phút mới nối lại được với người mở lại nhóm.
+19:29:53  [↻] Đã nối lại với người gửi (giờ là thành viên #3). Đang chờ bắt đầu lại; phần đã tải được giữ nguyên.
+19:29:53  [↓] Bắt đầu trao đổi chunk với 3 máy...
+19:29:58  [✓] Đã nhận đủ, SHA-256 khớp (4.8 s): 7.0 MiB từ origin, 14.4 MiB từ thành viên khác. Lưu tại m2\phim.bin
+--- máy nhận may-3
+19:28:50  Mã kiểm tra dữ liệu: 0d1b-1329-64fb-5c96 (máy nào cũng phải thấy đúng mã này).
+19:28:50  [↓] Bắt đầu trao đổi chunk với 3 máy...
+19:28:58  [!] Mất kết nối với người gửi (EOF). Tiếp tục trao đổi với các thành viên khác.
+19:29:06  [↻] Đã nối lại với người gửi (giờ là thành viên #1). Đang chờ bắt đầu lại; phần đã tải được giữ nguyên.
+19:29:53  [↓] Bắt đầu trao đổi chunk với 3 máy...
+19:29:58  [✓] Đã nhận đủ, SHA-256 khớp (4.8 s): 6.9 MiB từ origin, 14.5 MiB từ thành viên khác. Lưu tại m3\phim.bin
+--- người mở lại
+19:29:03  Đang kiểm tra nhóm đã có người gửi chưa...
+Mã kiểm tra dữ liệu: 0d1b-1329-64fb-5c96 (máy nào cũng phải thấy đúng mã này)
+19:29:06  [+] Thành viên #1 may-3 đã vào nhóm. Hiện có 1 thành viên.
+19:29:06  [+] Thành viên #2 may-1 đã vào nhóm. Hiện có 2 thành viên.
+19:29:53  [+] Thành viên #3 may-2 đã vào nhóm. Hiện có 3 thành viên.
+19:29:53  === Bắt đầu (đủ 3 thành viên): chế độ swarm, 3 thành viên ===
+19:29:58  [✓] #1 may-3 nhận đủ sau 4.8 s, SHA-256 khớp: 6.9 MiB từ origin, 14.5 MiB từ thành viên khác
+19:29:58  [✓] #3 may-2 nhận đủ sau 4.8 s, SHA-256 khớp: 7.0 MiB từ origin, 14.4 MiB từ thành viên khác
+19:29:58  [✓] #2 may-1 nhận đủ sau 4.8 s, SHA-256 khớp: 7.5 MiB từ origin, 13.9 MiB từ thành viên khác
+=== Hoàn tất sau 4.8 s (chế độ swarm) ===
+Origin upload 21.4 MiB (0.56 lần cỡ dữ liệu). Các thành viên upload 42.8 MiB.

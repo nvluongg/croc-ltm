@@ -13,9 +13,9 @@
 | Nhánh làm việc | `feat/swarm` (đã push tới `be8e7147`; các commit sau đó mới có trên máy) |
 | **Ngày demo** | **Chủ nhật 10/01/2027.** Ngừng thêm tính năng từ tối 03/01 |
 | Commit nền | `88fe70a4` (croc 11.7.5 + `nvl-group`) |
-| Đã xong | Phase 0–5, 8, 9, 11; phần của Claude trong Phase 10; Phase 6 trừ bước 2–4 của việc 6.4 |
-| Lỗi đã sửa | L1, L2 (`c8302f7a`), L3 (`497c53fb`), L4 (`8fb84d71`) |
-| **Tiếp theo** | **Nhóm đo laptop lần 1 ngày 26–27/12** ([6.4](#64-việc-tiếp-theo-thử-trên-windows-và-nhiều-laptop), 10.4, 10.5). Dùng exe build sau Phase 11. Ngày 28/12 chốt 10.6; [Phase 12](#phase-12-mở-lại-nhóm-khi-người-gửi-hỏng-hoặc-đã-thoát) làm khi bạn đồng ý, không cần chờ số đo. Lịch cả đợt ở [đầu phần 5B](#5b-kế-hoạch-tới-ngày-demo-phase-813) |
+| Đã xong | Phase 0–5, 8, 9, 11, 12 (trừ 12.4); phần của Claude trong Phase 10; Phase 6 trừ bước 2–4 của việc 6.4 |
+| Lỗi đã sửa | L1, L2 (`c8302f7a`), L3 (`497c53fb`), L4 (`8fb84d71`), L5 (`e4cfa031`) |
+| **Tiếp theo** | **Nhóm đo laptop lần 1 ngày 26–27/12** ([6.4](#64-việc-tiếp-theo-thử-trên-windows-và-nhiều-laptop), 10.4, 10.5). **Build lại exe từ commit mới nhất trước khi đo**: bản cũ còn lỗi L5, máy nào rớt mạng giữa buổi là không vào lại được. Ngày 28/12 chốt 10.6. Claude làm tiếp được ngay: Phase 13. Lịch cả đợt ở [đầu phần 5B](#5b-kế-hoạch-tới-ngày-demo-phase-813) |
 | Đang chờ quyết định | Các mục ở [phần 8](#8-việc-cần-bạn-và-nhóm-chốt) |
 
 ### Bảng tiến độ
@@ -37,14 +37,14 @@ Ký hiệu: ✅ xong · 🔄 đang làm · ⬜ chưa làm · ⏸️ tạm hoãn
 | 9 | Các mạng khác nhau chia chunk cho nhau | 8 | ✅ | `94da13cd`, `5599651d` |
 | 10 | Kiểm chứng: `-race`, mạng ảo Docker, laptop (gồm việc 6.4) | 8, 9 | 🔄 xong 10.1–10.3 và công cụ cho 10.5; còn đo laptop | xem `git log` |
 | 11 | Trang theo dõi trực tiếp | 9 | ✅ | xem `git log` |
-| 12 | Mở lại nhóm khi người gửi hỏng hoặc đã thoát | 9 | ⬜ | |
+| 12 | Mở lại nhóm khi người gửi hỏng hoặc đã thoát | 9 | ✅ trừ 12.4 (tuỳ chọn) | `e4cfa031`, `f8851ad8` |
 | 13 | Tài liệu, tập demo, vấn đáp | 10, 11 | ⬜ | |
 
-**Báo thành viên kia:** `src/group` đã bị sửa (L1, L2, và các điểm nối của swarm). `protocolVersion` tăng từ 1 lên 2, nên bản build cũ và mới **không vào chung một nhóm được**.
+**Báo thành viên kia:** `src/group` đã bị sửa (L1, L2, L5, và các điểm nối của swarm). `protocolVersion` tăng từ 1 lên 2, nên bản build cũ và mới **không vào chung một nhóm được**.
 
 ### Lỗi có sẵn cần sửa
 
-Đã sửa hết. L1, L2 phát hiện ngày 2026-12-23 khi đo `croc group` trên Linux ([log-trich.txt](minh-chung/log-trich.txt)); L3, L4 phát hiện cùng ngày, khi chạy lần đầu trên Windows.
+Đã sửa hết. L1, L2 phát hiện ngày 2026-12-23 khi đo `croc group` trên Linux ([log-trich.txt](minh-chung/log-trich.txt)); L3, L4 phát hiện cùng ngày, khi chạy lần đầu trên Windows; L5 phát hiện ngày 2026-12-24, khi đọc code để làm Phase 12.
 
 - [x] **L1. Thành viên thoát hẳn khi relay ngắt kết nối tạm thời.** Trong một lần đo, 10 máy vào cùng lúc thì một máy báo `connection reset by peer` rồi thoát; origin chờ đủ 10 người nên cả nhóm không bắt đầu.
   - *Ở đâu:* `joinControl` (`src/group/control.go:270`) trả lỗi thường, `joinWithRetry` (`src/group/member.go:165`) coi mọi lỗi lạ là lỗi chết.
@@ -67,6 +67,10 @@ Ký hiệu: ✅ xong · 🔄 đang làm · ⬜ chưa làm · ⏸️ tạm hoãn
   - *Tác dụng:* đo riêng phần truyền chunk, trung vị từ khoảng 2,3 s xuống 0,45 s. Sau khi sửa, 6 lần đo bằng chương trình thật mất 1,1–1,8 s.
   - *Còn lại:* ổ đĩa bị ghi quá tải thì chế độ nào cũng khựng được (`seq` có một lần 36,7 s), nên các lần 33–35 s ở trên có thể một phần do ổ đĩa.
   - *Test:* `TestPartFilesAreSparseUntilFinished`.
+- [x] **L5. Một máy rời nhóm thì không ai vào thêm được nữa**, kể cả chính máy đó khi chạy lại. Gặp ở cả bốn chế độ.
+  - *Nguyên nhân:* máy đi rồi thì room của nó trên relay trống. Máy tới sau dò từ room 1 và dừng ở room trống đầu tiên, còn origin chỉ chờ ở các room phía sau.
+  - *Cách sửa:* origin chờ lại ở đúng room vừa trống (`freeRoom`, `src/group/origin.go`).
+  - *Test:* `TestJoinAfterSomeoneLeft` (code cũ: chờ 30 s vẫn không vào được).
 
 ### Nhật ký
 
@@ -74,6 +78,7 @@ Mỗi phiên thêm **một dòng ở trên cùng**.
 
 | Ngày | Ai | Đã làm | Dừng ở đâu, lưu ý |
 |---|---|---|---|
+| 2026-12-24 | Claude | **Xong Phase 12 trừ 12.4**: mở lại nhóm bằng cùng mã (`--reuse-code`), thành viên tự nối lại, mã kiểm tra dữ liệu. Tìm ra và sửa L5. Đổi 13.1, 13.2 sang viết ở `docsQ/04-demo.md` | Chưa push. `croc-nvl.exe` trong repo vẫn là bản `ca27f843`: build lại trước khi đóng gói. 12.4 chờ bạn quyết định |
 | 2026-12-24 | Claude | **Xong Phase 11**: trang theo dõi `--ui`, phát lại `report --replay`, thanh tiến độ ở máy nhận. Nhờ log mới mà tìm ra vì sao có lần chậm hơn 30 s: tải xong rồi, nhưng **lưu file phải chờ ổ đĩa** (11.7). Đã push các commit của Phase 10 | Chưa push Phase 11. Buổi đo laptop dùng exe build sau commit này; `--ui` không bắt buộc, log nào cũng phát lại được |
 | 2026-12-24 | Claude | **Xong 10.1–10.3**: `-race` sạch (sửa một chỗ tranh `os.Stderr` ở `par`, `p2p`); tìm ra vì sao người gửi thoát chậm; mạng ảo có NAT trong Docker. Thêm lệnh đo multicast | Mạng ảo xác nhận Phase 9, nhưng cho thấy Phase 8 **chỉ có lợi rõ khi máy yếu tự đặt `--throttleUpload`** |
 | 2026-12-23 | Claude | **Xong Phase 9**: đại diện các mạng gặp nhau qua relay, mỗi chunk chỉ ra Internet một lần. 4 mạng: 19 s → 4,1 s. Sửa `thu-1-may.ps1` cho đường dẫn có dấu cách | Chưa push. Tiếp theo là Phase 10. Phải build lại exe trước buổi đo laptop |
@@ -243,6 +248,8 @@ Nếu origin nói thật là "tôi có đủ mọi chunk", ai cũng xin origin v
 |---|---|
 | Chunk sai SHA-256 | Người nhận bỏ chunk, tự ngắt máy đó, báo origin. Origin cấm cả nhóm khi có **từ 2 người** báo (tránh một người vu oan) |
 | Máy rớt | Kênh điều khiển phát hiện sau tối đa 15 s; kết nối chunk đứt thì biết ngay, chuyển sang máy khác |
+| Người gửi mất điện hoặc rút mạng | Người gửi báo "còn sống" mỗi 5 s; 20 s không nghe gì thì thành viên coi như đã mất, tự trao đổi tiếp và tìm người mở lại nhóm (Phase 12) |
+| Một thành viên bị đứt rồi có mạng lại | Tự vào lại nhóm với ID mới và tải tiếp (Phase 12) |
 | Vào muộn | Origin gửi manifest và danh sách máy; báo cho các máy cũ |
 | Không nối thẳng được với origin | Mỗi cụm mạng khác có hai máy đại diện gặp origin trong một room riêng trên relay, chạy cùng giao thức ở 4.5; đại diện chính của các cụm cũng gặp nhau (Phase 9); các máy còn lại lấy chunk từ đại diện |
 | Hai cụm không gặp được nhau qua relay | Sau 8 s origin tách chúng ra và gửi riêng cho từng cụm |
@@ -280,11 +287,11 @@ máy kia                             : STAY_OK (từ giờ nó là máy trực) 
 - Máy vừa hứa ở lại trong lúc chính nó đang xin về thì phải hỏi lại từ đầu.
 - `TestLeaveAlwaysKeepsTwo` cho 2–6 máy cùng xin về 300 lượt: lần nào cũng còn đúng hai máy.
 
-**Khi mọi thứ vẫn hỏng** (cả hai máy trực cùng tắt): máy chưa xong đợi 60 s không có chunk mới thì dừng, **giữ lại phần đã tải** và hướng dẫn tải tiếp (mục 4.11).
+**Khi mọi thứ vẫn hỏng** (cả hai máy trực cùng tắt): máy chưa xong đợi tối đa 5 phút để có người mở lại nhóm (Phase 12), rồi mới dừng, **giữ lại phần đã tải** và hướng dẫn tải tiếp (mục 4.11).
 
 **Các điểm khác:**
 - Khoá từng cặp và manifest đã nằm ở các member từ đầu, nên người gửi thoát rồi họ vẫn trao đổi như cũ. Member mất kênh điều khiển thì không dừng như hiện nay.
-- **Không nhận thêm người mới** sau khi người gửi thoát: người vào muộn không có cách nào biết member còn lại có tráo file hay không.
+- **Không nhận thêm người mới** sau khi người gửi thoát, cho tới khi có người mở lại nhóm (Phase 12). Người vào muộn so *mã kiểm tra dữ liệu* với một máy khác để biết file không bị tráo.
 - Người gửi: cờ `--leave-when-safe` thì tự thoát khi đủ điều kiện. Không có cờ thì màn hình in `Có thể thoát an toàn, nhấn Enter`.
 - Người nhận: cờ `--leave-when-done` thì tự xin về ngay khi nhận xong.
 
@@ -311,7 +318,8 @@ Lưới an toàn cuối cùng: dù mọi người đã về, phần đã tải k
 
 - Người nhận giữ thư mục `.croc-group/<mã manifest>` gồm file tạm và bitfield. *Mã manifest* = SHA-256 của danh sách đường dẫn, kích thước và hash các chunk (không tính thời gian sửa file).
 - **Bất kỳ ai có đủ file** (người gửi, hoặc một người đã nhận xong) chạy lại `croc group send --mode swarm` với cùng file. Cùng nội dung thì ra cùng mã manifest.
-- Người nhận chạy `croc group join` với mã nhóm mới, vào cùng thư mục nhận. Thấy mã manifest trùng thì băm lại các chunk đã có và chỉ xin phần thiếu.
+- Muốn giữ mã nhóm cũ thì thêm `--reuse-code` (Phase 12): máy nào còn đang chạy sẽ tự nối lại, không phải gõ gì.
+- Người nhận đã thoát thì chạy lại `croc group join` với mã nhóm (mới hoặc cũ), vào cùng thư mục nhận. Thấy mã manifest trùng thì băm lại các chunk đã có và chỉ xin phần thiếu.
 - Không cần thêm tin nhắn nào vào giao thức.
 - Phần tải dở quá 7 ngày thì xoá ở lần chạy sau.
 
@@ -520,6 +528,7 @@ Máy L là người gửi và chạy relay. N là số máy nhận (2–4).
 | d | Wifi chung | `--expect` bằng N − 1, `--mode swarm --throttleUpload 2M --leave-when-safe --log-dir logs\lap-d .\thu-50MB.bin`; máy cuối vào sau 15 s | Origin thoát rồi máy muộn vẫn xong (chỉ swarm, 1 lần) |
 | e | Hai mạng khác nhau, nếu có | Mọi máy `Remove-Item Env:CROC_RELAY` để dùng relay công khai; `--mode swarm --throttleUpload 1M --log-dir logs\lap-e .\thu-50MB.bin` | Đi qua relay |
 | f | Wifi chung | Như lần a. **Một máy nhận** thêm `--throttleUpload 256k` vào lệnh `join` của nó | Một máy mạng yếu có kéo chậm cả nhóm không? |
+| g | Wifi chung | Như lần a, `--log-dir logs\lap-g`. Được khoảng một phần ba thì đóng cửa sổ gửi, rồi trên một máy khác có file `thu-50MB.bin` chạy lại với `--reuse-code` ([cách dùng](#phase-12-mở-lại-nhóm-khi-người-gửi-hỏng-hoặc-đã-thoát-)) | Mở lại nhóm trên nhiều máy thật (chỉ swarm, 1 lần, làm sau cùng) |
 
 **Đo multicast (việc 10.5, khoảng 5 phút, wifi chung).** Mọi máy nhận chạy lệnh đầu trước, rồi L chạy lệnh sau:
 ```powershell
@@ -543,7 +552,7 @@ Một lần hỏng thì chạy lại lần đó; `report` không tính lần h�
 
 **Bước 4, ghi kết quả:**
 ```powershell
-foreach ($p in "a","b","c","d","e","f") { if (Test-Path "logs\lap-$p") { "## Lần $p"; .\croc-nvl.exe group report --md --detail "logs\lap-$p" } } | Out-File -Encoding utf8 ket-qua-laptop.md
+foreach ($p in "a","b","c","d","e","f","g") { if (Test-Path "logs\lap-$p") { "## Lần $p"; .\croc-nvl.exe group report --md --detail "logs\lap-$p" } } | Out-File -Encoding utf8 ket-qua-laptop.md
 ```
 Đưa `ket-qua-laptop.md` cho phiên AI sau, kèm: số máy, wifi 2,4 hay 5 GHz (hoặc loại switch), máy nào cách xa router. Việc của phiên đó: thêm bảng riêng "nhiều laptop" vào [02-so-sanh.md](02-so-sanh.md) mục 5 (không thay bảng cũ), lưu số liệu thô vào `docsQ/minh-chung/` sau khi bỏ địa chỉ IP, sửa mục 0 và mục 6 theo kết quả thật. Swarm không nhanh hơn ở trường hợp nào thì ghi rõ trường hợp đó. Xong thì đánh dấu việc 6.4 và hỏi trước khi bắt đầu Phase 7.
 
@@ -574,7 +583,7 @@ Số đo H1, H2 ở [02-so-sanh.md, mục 5](02-so-sanh.md#hai-hạn-chế-nặn
 | H3 | Chưa có số đo trên nhiều máy thật | **Nặng** | Phase 10 | Bảng số đo từ 3–5 laptop |
 | H4 | Wifi chung, không giới hạn tốc độ: có thể không nhanh hơn `par` | Vừa, giới hạn vật lý | Đo ở 10.5, rồi quyết định 10.6 | Có số thật; làm UDP multicast nếu đáng |
 | H5 | Không nhìn thấy swarm đang chạy thế nào | Vừa | Phase 11 ✅ | Trang web trực tiếp |
-| H6 | Người gửi tắt đột ngột hoặc đã thoát thì nhóm không nhận thêm ai, thiếu chunk thì dừng | Vừa | Phase 12 | Mở lại nhóm với **cùng mã**, ai đủ dữ liệu cũng làm được |
+| H6 | Người gửi tắt đột ngột hoặc đã thoát thì nhóm không nhận thêm ai, thiếu chunk thì dừng | Vừa | Phase 12 ✅ | Mở lại nhóm với **cùng mã**, ai đủ dữ liệu cũng làm được |
 | H7 | Chưa chạy lại `-race` sau Phase 4–6 | Vừa | 10.1 ✅ | Không có cảnh báo nào từ code của nhóm |
 | H8 | Tài liệu demo và build chưa có swarm | Nhẹ | Phase 13 | |
 | H9 | Origin có lần thoát chậm | Nhẹ | 10.2 ✅ | Do ổ đĩa, không phải lỗi logic |
@@ -592,7 +601,7 @@ Phần viết code không phải chỗ chậm. Chỗ chậm là hẹn đủ ngư
 | **T7–CN, 26–27/12** | 10.1–10.3 | **Đo laptop lần 1** (10.4, 10.5) |
 | T2, 28/12 | Điền số; đề xuất làm multicast hay không (10.6) | Chốt 10.6 |
 | T3–T4, 29–30/12 | ~~Phase 11~~ (xong 24/12) | Đọc code phần mình được chia (13.4) |
-| T5–T6, 31/12–01/01 | Phase 12; 10.6 nếu đã chốt làm | |
+| T5–T6, 31/12–01/01 | ~~Phase 12~~ (xong 24/12); 10.6, 12.4 nếu đã chốt làm | |
 | **T7–CN, 02–03/01** | Sửa lỗi tìm được | **Đo lần 2 bằng bản cuối, tập demo lần 1**. Tối 03/01: ngừng thêm tính năng |
 | 04–08/01 | Phase 13; chỉ sửa lỗi | Học phần vấn đáp, hỏi thử nhau |
 | T7, 09/01 | | Tổng duyệt đúng phòng hoặc đúng loại mạng sẽ dùng; quay video dự phòng |
@@ -713,30 +722,51 @@ Khi cả nhóm xong thì chương trình thoát: trang đang mở vẫn giữ h�
 
 ---
 
-### Phase 12: mở lại nhóm khi người gửi hỏng hoặc đã thoát
+### Phase 12: mở lại nhóm khi người gửi hỏng hoặc đã thoát ✅
 
 **Ý chính:** ai giữ **đủ dữ liệu** đều mở lại được nhóm với **cùng mã**. Một cơ chế giải quyết cả ba việc: người gửi tắt đột ngột rồi bật lại, người vào muộn sau khi người gửi đã thoát, và hai máy trực cùng tắt.
 
-- [ ] 12.1 `croc group send --reuse-code`: lấy mã nhóm từ `CROC_SECRET` thay vì sinh mã mới. Từ chối nếu nhóm đó đang có người gửi.
-- [ ] 12.2 Thành viên mất người gửi thì **vừa** trao đổi tiếp **vừa** thử vào lại nhóm bằng mã cũ, giãn dần để không vượt giới hạn của relay. Vào được thì so mã manifest: khớp thì giữ phần đã tải và nhận khoá mới; khác thì từ chối và báo rõ.
-- [ ] 12.3 In **mã kiểm tra** ngắn (tính từ manifest) ở mọi máy, để người vào muộn so bằng mắt hoặc hỏi nhau. Lý do: ai có mã nhóm cũng mở lại nhóm được, nên cần một cách biết đúng là dữ liệu cũ. Máy đang tải dở thì đã tự kiểm tra ở 12.2.
-- [ ] 12.4 **Tự động kế nhiệm:** mất người gửi thì máy đủ dữ liệu có ID nhỏ nhất tự mở lại nhóm; nó cũng hỏng thì tới máy kế tiếp. Chỉ làm khi 12.1–12.3 đã chắc.
-- [ ] 12.5 Test: tắt người gửi khi chưa ai đủ dữ liệu, bật lại, mọi máy xong và không tải lại chunk đã có; người vào muộn nhận từ người mở lại; người mở lại dùng file khác thì bị từ chối; hai máy cùng mở lại một lúc.
+**Cách dùng** (đứng ở máy bất kỳ có đủ dữ liệu, kể cả một máy vừa nhận xong):
+```powershell
+$env:CROC_SECRET = "<mã nhóm cũ>"
+.\croc-nvl.exe group send --mode swarm --reuse-code .\thu-50MB.bin   # nhấn Enter khi thấy đủ người, hoặc thêm --expect
+```
 
-**Xong khi:** demo được cảnh *tắt máy người gửi giữa chừng, bật lại, cả nhóm tự nối lại và xong*.
+**Cách làm** (`src/group/reopen.go`):
+- Người gửi luôn giữ một room riêng trên relay. Người mở lại vào room đó hỏi trước; 3 s không ai trả lời thì mới được làm. Hai người mở lại cùng lúc thì ai có số ngẫu nhiên lớn hơn được.
+- Mỗi lần thành viên nối với một người gửi là một *phiên* (`swarmSession`) có ID, khoá và cổng riêng. Dữ liệu đã tải dùng chung cho mọi phiên. Phiên cũ vẫn chia chunk cho tới khi phiên mới bắt đầu.
+- **Không tăng `protocolVersion`.** Bản cũ vẫn vào chung nhóm được, nhưng in một dòng `[?] origin gửi tin group-heartbeat, bỏ qua` mỗi 5 s và không tự nối lại.
+
+- [x] 12.1 `croc group send --reuse-code`: lấy mã nhóm từ `CROC_SECRET` thay vì sinh mã mới. Từ chối nếu nhóm đó đang có người gửi.
+- [x] 12.2 Thành viên mất người gửi thì **vừa** trao đổi tiếp **vừa** thử vào lại nhóm bằng mã cũ, giãn dần để không vượt giới hạn của relay. Vào được thì so mã manifest: khớp thì giữ phần đã tải và nhận khoá mới; khác thì từ chối và báo rõ.
+- [x] 12.3 In **mã kiểm tra** ngắn (tính từ manifest) ở mọi máy, để người vào muộn so bằng mắt hoặc hỏi nhau. Lý do: ai có mã nhóm cũng mở lại nhóm được, nên cần một cách biết đúng là dữ liệu cũ. Máy đang tải dở thì đã tự kiểm tra ở 12.2.
+- [ ] 12.4 *(tuỳ chọn, cần bạn quyết định)* **Tự động kế nhiệm:** mất người gửi thì máy đủ dữ liệu có ID nhỏ nhất tự mở lại nhóm; nó cũng hỏng thì tới máy kế tiếp. *Đề xuất: không làm trước demo.* Khi đã có máy đủ dữ liệu thì các máy còn lại vẫn tự lấy tiếp từ nó, nên lợi ích chỉ còn là nhận người vào muộn mà không ai phải gõ lệnh.
+- [x] 12.5 Test: tắt người gửi khi chưa ai đủ dữ liệu, bật lại, mọi máy xong và không tải lại chunk đã có; người vào muộn nhận từ người mở lại; người mở lại dùng file khác thì bị từ chối; hai máy cùng mở lại một lúc.
+
+**Test:** `swarm_reopen_test.go`, 8 test: ngoài các ca ở 12.5 còn có người gửi mất trước khi bắt đầu, người gửi im lặng (mất điện), và một thành viên tự đứt rồi quay lại. Qua cả với `-race`.
+
+**Thử bằng chương trình thật** ([M20](02-so-sanh.md#mở-lại-nhóm-khi-người-gửi-hỏng-m20)): giết tiến trình người gửi giữa chừng, mở lại từ một bản sao của file; cả 3 máy xong, mỗi máy chỉ tải phần còn thiếu, SHA-256 khớp.
+
+**Cần nhớ:**
+- **Relay phải chạy bằng lệnh ở 6.4** (`--source-join-limit 600`). Với relay mặc định hoặc relay công cộng, cả nhóm chung một IP chỉ được 30 lượt vào room mỗi phút, nên có máy chờ tới khoảng 1 phút mới nối lại được. Khi đó nhấn Enter để bắt đầu với những máy đã vào; máy còn lại vào sau vẫn nhận bình thường.
+- Relay phải còn chạy. Nếu relay nằm trên chính laptop người gửi thì chỉ tắt *chương trình gửi*, đừng tắt cả máy.
+- Ai có mã nhóm cũng mở lại nhóm được. Máy đang tải dở tự từ chối dữ liệu khác; người mới vào thì phải tự so mã kiểm tra.
+- **Chưa thử:** nhiều laptop thật, và mất điện thật (mới giả lập bằng cách cho người gửi im lặng).
+
+**Xong khi:** demo được cảnh *tắt máy người gửi giữa chừng, bật lại, cả nhóm tự nối lại và xong*. Đạt trên một laptop; còn thử lại trên nhiều máy ở buổi đo.
 
 ---
 
 ### Phase 13: tài liệu, tập demo, vấn đáp
 
-- [ ] 13.1 Viết lại [DEMO.md](../docs/DEMO.md) cho swarm, giữ ba phương án (a), (b), (c). Các cảnh: so `p2p` với `swarm` có trang theo dõi; một máy gửi chunk giả; tắt người gửi rồi mở lại; Wireshark ở cổng 9050–9059.
-- [ ] 13.2 Sửa [THU_NHOM.md](../docs/THU_NHOM.md) và [BUILD_GUI_NHOM.md](../docs/BUILD_GUI_NHOM.md): nhánh, phiên bản, 5 rule firewall. Tạo lại `docs/test-baseline-windows.txt`.
+- [ ] 13.1 Viết `docsQ/04-demo.md`: kịch bản demo cho swarm, với ba phương án mạng (a), (b), (c). Các cảnh: so `p2p` với `swarm` có trang theo dõi; một máy gửi chunk giả; tắt người gửi rồi mở lại; Wireshark ở cổng 9050–9059.
+- [ ] 13.2 Phần đầu của `docsQ/04-demo.md`: build, đóng gói, cài lên từng máy, 5 rule firewall, kiểm tra trước giờ demo (lấy từ 6.4, bước 2). Tài liệu trong `docs/` giữ nguyên, không cập nhật (chốt 2026-12-24); muốn biết cách chạy swarm thì chỉ đọc `docsQ`.
 - [ ] 13.3 Báo cáo: bài toán → croc gốc làm gì → ba bước cải tiến (`p2p`, swarm, thích ứng) → số đo → giới hạn. Phần H1 và H2 nên kể đủ: đo ra vấn đề, tìm nguyên nhân, sửa, đo lại.
 - [ ] 13.4 Chia phần để ai cũng giải thích được code: (1) relay, room, PAKE, kênh điều khiển; (2) manifest, bitfield, lưu và tải tiếp; (3) chọn chunk, super-seeding, thích ứng tốc độ; (4) kết nối mã hoá, cụm mạng, relay giữa các mạng, trang theo dõi. Mỗi phần có khoảng 10 câu hỏi kèm trả lời ngắn và chỗ trong code.
 - [ ] 13.5 Tập đủ hai lần, bấm giờ. Có một lần **cố ý rút mạng** để tập xử lý sự cố.
 - [ ] 13.6 Gộp nhánh, khi nhóm đồng ý. `nvl-group` hiện nằm trọn trong `feat/swarm`, nên nếu nhánh đó không có commit mới thì gộp không xung đột.
 
-**Xong khi:** một người không làm phần swarm chạy được demo chỉ bằng `DEMO.md`.
+**Xong khi:** một người không làm phần swarm chạy được demo chỉ bằng `docsQ/04-demo.md`.
 
 ---
 
@@ -783,5 +813,6 @@ Trước khi mở Pull Request, `AGENTS.md` của repo yêu cầu chạy `go fix
 | 6 | Khi nào gộp `feat/swarm` với nhánh của thành viên kia? | Đã push ngày 2026-12-23. Gộp sau buổi đo lần 2 (việc 13.6) | 13.6 |
 | 7 | Có làm UDP multicast không? | Chờ số đo ở 10.5 | 28/12 |
 | 8 | Ai phụ trách phần nào khi vấn đáp? | Bốn phần ở 13.4 | 29/12 |
+| 9 | Có làm tự động kế nhiệm (12.4) không? | Không, trước demo. Lý do ở 12.4 | 03/01 |
 | 4 | Có mấy laptop để đo, dùng wifi hay dây? | Ít nhất 4 máy; có switch dây càng tốt | 6.4 |
 | 5 | ~~Cần mấy người nhận đủ thì origin được thoát?~~ | **Đã chốt: 2** (2026-12-23) | – |

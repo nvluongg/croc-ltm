@@ -74,6 +74,7 @@ Ký hiệu: ✅ có trong code.
 | Người vào muộn | Gửi lại từ đầu | ✅ Nhận từ người đã xong | ✅ Nhận từ nhiều người cùng lúc |
 | Một người thoát giữa chừng | Lượt đó hỏng | ✅ Giao lại cả file | ✅ Chỉ mất chunk đang tải |
 | Người gửi phải ở lại tới khi | Từng lượt xong | Cả nhóm xong | ✅ **Có 2 người nhận đủ** mà mọi máy chưa xong đang nối tới **[M11]** |
+| Người gửi hỏng giữa chừng | Chạy lại từ đầu, với mã mới | Cả nhóm dừng | ✅ Ai đủ dữ liệu cũng mở lại được bằng **cùng mã**; các máy tự nối lại, chỉ tải phần thiếu **[M20]** |
 | Người nhận phải ở lại sau khi xong | Không | Có, tới khi cả nhóm xong | ✅ Không, khi người gửi còn online. Người gửi đã thoát thì cần 2 máy khác ở lại (Ctrl+C luôn thoát được ngay) |
 | Gửi thư mục | ✅ Có | Không, chỉ 1 file | ✅ Có, giữ nguyên cấu trúc **[M11]** |
 | Resume sau khi tắt chương trình | ✅ Có | Không | ✅ Có, tải tiếp được cả từ người gửi khác **[M11]** |
@@ -287,6 +288,18 @@ Cùng laptop Windows như M13, N = 4, mọi máy ghi chung một SSD. Ngày 2026
 - **Chrome khởi động đúng lúc đang gửi thì có lần mất 33–37 s** (3/7 lần). Mở Chrome mà không bật trang cũng có một lần 5,4 s (đo 2 lần). Lúc demo nên mở trình duyệt trước khi bắt đầu gửi.
 - **Nguyên nhân:** ở lần 37,5 s, log cho thấy mọi máy đã có đủ chunk sau **2 giây**. Đo từng bước ở một lần khác (36,1 s) thì gần hết thời gian là chờ Windows ghi dữ liệu xuống ổ khi lưu file ([chi tiết](minh-chung/luu-file-cham.txt)). Truyền chunk không chậm. Chưa sửa, xem việc 11.7 trong [kế hoạch](03-ke-hoach.md#phase-11-trang-theo-dõi-trực-tiếp-).
 
+### Mở lại nhóm khi người gửi hỏng [M20]
+
+Laptop Windows như M13, chương trình thật, ngày 2026-12-24. File 38,1 MiB, 3 máy nhận, `--throttleUpload 2M`. Giết tiến trình người gửi giữa chừng, rồi mở lại bằng `--reuse-code` từ một bản sao của file. **Mỗi ca chạy một lần**, nên đây là bằng chứng rằng nó chạy đúng, không phải số đo tốc độ.
+
+| Relay | Từ lúc mở lại tới khi đủ 3 máy | Từng máy tải thêm | SHA-256 |
+|---|---:|---:|---|
+| Nới giới hạn (`--source-join-limit 600`, như lúc demo) | 14 s | 20,6–20,7 MiB | 3/3 khớp |
+| Mặc định (30 lượt vào room mỗi phút cho mỗi IP) | 50 s | 21,4 MiB | 3/3 khớp |
+
+- Người mở lại chỉ upload 0,54–0,56 lần cỡ file, vì các máy đã chia nhau phần có sẵn.
+- Ca thứ hai: hai máy nối lại sau 3 s, máy thứ ba bị relay giới hạn. Đây là trường hợp cả nhóm chung một IP và dùng relay công cộng.
+
 ### Tình huống khó, chỉ trên mô hình [M6]
 
 10 người, 20 MB, 4 MiB/s:
@@ -342,7 +355,8 @@ Khi demo trên wifi, dùng `--throttleUpload` để mô phỏng đường upload
 | M17 | Người nhận ở nhiều mạng, trước và sau Phase 9 | [nhieu-mang.csv](minh-chung/nhieu-mang.csv) | `TestPerfNetworks`, xem [README](minh-chung/README.md) |
 | M18 | Mạng ảo có NAT, 5 ca, 3 chế độ | [ket-qua.csv](minh-chung/mang-ao/ket-qua.csv) | [mang-ao/README.md](minh-chung/mang-ao/README.md) |
 | M19 | Chi phí của trang theo dõi; vì sao có lần chậm 30 s | [chi-phi-ui.csv](minh-chung/chi-phi-ui.csv), [luu-file-cham.txt](minh-chung/luu-file-cham.txt) | Chạy có và không có `--ui`, rồi `group report --replay` |
+| M20 | Giết người gửi giữa chừng, mở lại nhóm bằng cùng mã | [mo-lai-nhom.txt](minh-chung/mo-lai-nhom.txt) | [mo-lai-nhom.sh](minh-chung/mo-lai-nhom.sh) |
 | M9 | Code thật `src/swarm`, có mã hoá, chưa ghép `croc group` | [swarm-code.csv](minh-chung/swarm-code.csv) | `$env:SWARM_PERF = "1"; go test -run TestPerf -v ./src/swarm` |
 | M7, M8 | Hai lỗi có sẵn L1, L2 (đã sửa) | [log-trich.txt](minh-chung/log-trich.txt) | Xem [kế hoạch](03-ke-hoach.md#lỗi-có-sẵn-cần-sửa) |
 
-Điều kiện đo (trừ M13–M19): ngày 2026-12-23, một máy ảo Linux 2 nhân CPU, relay và mọi máy là các tiến trình trên cùng máy đó. croc build với thẻ `croc_no_tailcat`. `--throttleUpload 4M`.
+Điều kiện đo (trừ M13–M20): ngày 2026-12-23, một máy ảo Linux 2 nhân CPU, relay và mọi máy là các tiến trình trên cùng máy đó. croc build với thẻ `croc_no_tailcat`. `--throttleUpload 4M`.
