@@ -216,6 +216,7 @@ type Origin struct {
 
 	ctx    context.Context
 	events chan any
+	freed  chan int // số thứ tự các room vừa trống vì member đã đi (acceptMembers)
 
 	members      map[int]*memberState
 	order        []int // ID member theo thứ tự tham gia
@@ -311,6 +312,7 @@ func NewOrigin(cfg OriginConfig) (*Origin, error) {
 		croc:     crocSettings{relay: cfg.RelayAddress, relayPass: cfg.RelayPassword, limiter: limiter},
 		fileName: filepath.Base(cfg.FilePath), size: size, sha: sha,
 		events:      make(chan any, 256),
+		freed:       make(chan int),
 		members:     map[int]*memberState{},
 		assignments: map[int]*assignment{},
 		lanFailed:   map[[2]int]bool{},
@@ -414,6 +416,10 @@ func (o *Origin) handle(ev any) {
 // acceptMembers luôn giữ sẵn vài room đang chờ trên relay (ctl-1, ctl-2...).
 // Mỗi room chỉ chứa được 2 người (F1), nên mỗi khi có member vào một room thì
 // mở thêm room kế tiếp. Room nào lỗi thì mở lại chính room đó sau 1 s.
+//
+// Member rời nhóm thì room của nó trống. Phải chờ lại ở đúng room đó: máy tới sau
+// dò từ room 1 và dừng ở room trống đầu tiên (joinControl), nên một room trống nằm
+// trước các room đang chờ làm nó không bao giờ tìm thấy nhóm.
 func (o *Origin) acceptMembers(ctx context.Context) {
 	type roomResult struct {
 		n   int
@@ -441,7 +447,7 @@ func (o *Origin) acceptMembers(ctx context.Context) {
 		}()
 	}
 	waitingRooms := max(4, o.cfg.Expect+2)
-	next := 1
+	next, waiting := 1, waitingRooms
 	for ; next <= waitingRooms; next++ {
 		open(next, 0)
 	}
@@ -449,6 +455,9 @@ func (o *Origin) acceptMembers(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case n := <-o.freed:
+			open(n, 0)
+			waiting++
 		case r := <-results:
 			if r.err != nil {
 				if ctx.Err() == nil {
@@ -456,17 +465,35 @@ func (o *Origin) acceptMembers(ctx context.Context) {
 					// Relay giới hạn số lần vào room (F7): thử lại dồn dập chỉ tốn
 					// thêm lượt của cả nhóm (giới hạn tính theo IP), nên chờ lâu hơn.
 					delay := time.Second
-					if isRateLimited(r.err) {
+					switch {
+					case isRateLimited(r.err):
 						delay = rateLimitBackoff
+					case isRoomFull(r.err):
+						delay = fullRoomRetry
 					}
 					open(r.n, delay)
 				}
 				continue
 			}
 			go o.readHello(r.ctl)
-			open(next, 0)
-			next++
+			if waiting--; waiting < waitingRooms {
+				open(next, 0)
+				next++
+				waiting++
+			}
 		}
+	}
+}
+
+// fullRoomRetry: room còn người cũ mà relay chưa biết là đã mất (máy tắt nguồn, rút
+// mạng). Thử lại thưa, vì mỗi lần thử đều tính vào giới hạn của relay (F7).
+const fullRoomRetry = 5 * time.Second
+
+// freeRoom báo cho acceptMembers biết room n vừa trống.
+func (o *Origin) freeRoom(n int) {
+	select {
+	case o.freed <- n:
+	case <-o.ctx.Done():
 	}
 }
 
@@ -482,6 +509,7 @@ func (o *Origin) readHello(ctl *controlConn) {
 	}
 	if err != nil {
 		ctl.close()
+		o.freeRoom(ctl.room)
 		o.emit(evRoomProblem{err: fmt.Errorf("member mới không gửi hello hợp lệ: %w", err)})
 		return
 	}
@@ -633,6 +661,7 @@ func (o *Origin) onMemberGone(e evMemberGone) {
 	}
 	m.online = false
 	m.ctl.close()
+	go o.freeRoom(m.ctl.room) // riêng: acceptMembers có thể đang chờ chính vòng lặp này
 	if m.status != statusDone {
 		m.status = statusOffline
 	}

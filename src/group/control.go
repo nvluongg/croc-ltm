@@ -58,14 +58,15 @@ type controlConn struct {
 	key        []byte // khóa phiên lấy từ PAKE; mọi tin sau PAKE đều mã hóa bằng khóa này
 	localIP    string // IP phía máy mình của kết nối tới relay (xem routeIP)
 	observedIP string // IP của máy mình mà relay nhìn thấy (F8)
+	room       int    // số thứ tự room trên relay (controlRoom)
 
 	// sendMu: nhiều goroutine có thể cùng gửi (ví dụ heartbeat và báo kết quả).
 	// Khóa lại để các khung tin không bị ghi xen vào nhau trên cùng kết nối TCP.
 	sendMu sync.Mutex
 }
 
-func newControlConn(conn *comm.Comm, key []byte, observed string) *controlConn {
-	return &controlConn{conn: conn, key: key, localIP: routeIP(conn.Connection()), observedIP: hostOf(observed)}
+func newControlConn(conn *comm.Comm, key []byte, observed string, room int) *controlConn {
+	return &controlConn{conn: conn, key: key, room: room, localIP: routeIP(conn.Connection()), observedIP: hostOf(observed)}
 }
 
 // send mã hóa và gửi một tin. message.Send của croc nén JSON rồi mã hóa bằng khóa.
@@ -258,7 +259,7 @@ func waitForMember(ctx context.Context, relay, relayPass string, code groupCode,
 		conn.Close()
 		return nil, err
 	}
-	return newControlConn(conn, key, observed), nil
+	return newControlConn(conn, key, observed, n), nil
 }
 
 // joinedControl là kết quả khi member đã vào nhóm.
@@ -302,7 +303,7 @@ func joinControl(ctx context.Context, relay, relayPass string, code groupCode) (
 			}
 			return nil, err
 		}
-		return &joinedControl{ctl: newControlConn(conn, key, observed), room: n}, nil
+		return &joinedControl{ctl: newControlConn(conn, key, observed, n), room: n}, nil
 	}
 	return nil, errNoOrigin
 }
