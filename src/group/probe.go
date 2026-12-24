@@ -280,11 +280,9 @@ func runProbes(ctx context.Context, myName string, targets []probeTargetMsg, key
 			results[i] = probeResult{ID: target.ID, Fail: probeFailBlockedT}
 			continue
 		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			results[i] = probeTarget(ctx, target, key)
-		}()
+		})
 	}
 	wg.Wait()
 	return results
