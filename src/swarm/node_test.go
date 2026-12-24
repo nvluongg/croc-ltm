@@ -615,3 +615,51 @@ func TestSlowPeersDoNotHoldEverySlot(t *testing.T) {
 		t.Errorf("mất %.1f s, bị máy chậm kéo lại", took.Seconds())
 	}
 }
+
+// Mỗi chunk được ghi lại đúng một lần, kèm đúng máy đã gửi nó; chunk có sẵn từ lần
+// trước mang nhãn Held.
+func TestArrivalsNameTheSender(t *testing.T) {
+	g := newTestSwarm(t, []testFile{{"phim.bin", randomBytes(77, 40*int(MinChunkSize))}}, 3, nil)
+	g.connect()
+	g.wait(1, 2, 3)
+	fromMembers := 0
+	for id := 1; id <= 3; id++ {
+		n := g.nodes[id]
+		all := n.Arrivals(0)
+		seen, count := NewBitfield(n.chunks), map[int]int{}
+		for _, a := range all {
+			if !seen.Set(a.Chunk) {
+				t.Errorf("máy %d: chunk %d bị kể hai lần", id, a.Chunk)
+			}
+			count[a.From]++
+			if a.From != 0 {
+				fromMembers++
+			}
+		}
+		if !seen.Full() {
+			t.Errorf("máy %d: mới kể %d/%d chunk", id, seen.Count(), n.chunks)
+		}
+		received := n.Stats().Received
+		for from, chunks := range count {
+			if want := int64(chunks) * MinChunkSize; received[from] != want {
+				t.Errorf("máy %d: nhận %d byte từ máy %d, nhưng kể %d chunk", id, received[from], from, chunks)
+			}
+		}
+		if rest := n.Arrivals(len(all) - 2); len(rest) != 2 || rest[1] != all[len(all)-1] {
+			t.Errorf("máy %d: hai chunk cuối = %v", id, rest)
+		}
+	}
+	if fromMembers == 0 {
+		t.Error("không chunk nào đi giữa các thành viên")
+	}
+
+	// Máy đã có đủ từ trước: mọi chunk mang nhãn Held.
+	again, err := NewNode(Config{ID: 9, Store: g.stores[1]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	if held := again.Arrivals(0); len(held) != 40 || held[0] != (Arrival{0, Held}) {
+		t.Errorf("chunk có sẵn = %v", held)
+	}
+}

@@ -138,6 +138,15 @@ type Node struct {
 	lastNeed time.Time // lần gần nhất gửi NEED
 	received map[int]int64
 	sent     map[int]int64
+	arrivals []Arrival // mỗi chunk một lần, theo thứ tự có được
+}
+
+// Held là giá trị From của chunk đã có sẵn từ lần tải trước.
+const Held = -1
+
+// Arrival cho biết một chunk nhận được từ máy nào.
+type Arrival struct {
+	Chunk, From int
 }
 
 // knownPeer là một máy trong danh sách, kèm goroutine giữ kết nối tới nó.
@@ -171,6 +180,13 @@ func NewNode(cfg Config) (*Node, error) {
 	n.tune.setDefaults()
 	if cfg.Seed {
 		n.seeder = NewSeeder(n.chunks, seedWindow, n.tune.stale)
+	}
+	if !cfg.Seed {
+		for c := range n.chunks {
+			if have.Has(c) {
+				n.arrivals = append(n.arrivals, Arrival{c, Held})
+			}
+		}
 	}
 	if have.Full() {
 		close(n.done)
@@ -230,6 +246,7 @@ func (n *Node) Close() {
 type Stats struct {
 	Have, Total int
 	Connected   []int         // ID các máy đang nối, tăng dần
+	Relayed     []int         // trong đó, các máy nối qua relay
 	Received    map[int]int64 // byte đã nhận ĐÚNG từ mỗi máy
 	Sent        map[int]int64 // byte đã gửi cho mỗi máy, kể cả phần bị bỏ
 	PeerHave    map[int]int   // số chunk mỗi máy đang nối báo là có
@@ -243,14 +260,25 @@ func (n *Node) Stats() Stats {
 		Have: n.picker.mine.Count(), Total: n.chunks,
 		Received: make(map[int]int64, len(n.received)), Sent: make(map[int]int64, len(n.sent)), PeerHave: map[int]int{},
 	}
-	for id := range n.conns {
+	for id, p := range n.conns {
 		s.Connected = append(s.Connected, id)
+		if p.far {
+			s.Relayed = append(s.Relayed, id)
+		}
 		s.PeerHave[id] = n.picker.peers[id].have.Count()
 	}
 	slices.Sort(s.Connected)
+	slices.Sort(s.Relayed)
 	maps.Copy(s.Received, n.received)
 	maps.Copy(s.Sent, n.sent)
 	return s
+}
+
+// Arrivals trả về các chunk có được sau after chunk đầu tiên.
+func (n *Node) Arrivals(after int) []Arrival {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return slices.Clone(n.arrivals[min(after, len(n.arrivals)):])
 }
 
 // ---------------------------------------------------------------------------
@@ -687,6 +715,9 @@ func (n *Node) onChunk(p *peerConn, chunk int, data []byte) error {
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if !n.picker.mine.Has(chunk) {
+		n.arrivals = append(n.arrivals, Arrival{chunk, p.id})
+	}
 	if n.conns[p.id] != p {
 		// Kết nối vừa bị thay thế: chunk đã ghi rồi nên vẫn phải ghi nhận.
 		n.picker.Got(chunk)
