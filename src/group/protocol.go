@@ -31,6 +31,7 @@ const (
 	reasonDeadline     = "deadline"
 	reasonIOError      = "io_error"
 	reasonOffline      = "offline"       // chỉ origin dùng nội bộ: member mất kết nối
+	reasonOtherData    = "other_data"    // swarm: người mở lại nhóm có dữ liệu khác
 	reasonSourceBanned = "source_banned" // chỉ origin dùng nội bộ: nguồn của lượt vừa bị cấm
 )
 
@@ -45,6 +46,7 @@ type helloMsg struct {
 	LANIPs     []string `json:"lanIPs,omitempty"`     // IPv4 của các card mạng thật (netinfo.go)
 	ProbePort  int      `json:"probePort,omitempty"`  // cổng probe của máy này (probe.go)
 	SwarmPort  int      `json:"swarmPort,omitempty"`  // cổng nhận kết nối chunk (chế độ swarm)
+	Again      bool     `json:"again,omitempty"`      // quay lại sau khi mất người gửi (reopen.go)
 }
 
 // welcomeMsg: origin → member. SHA-256 đi thẳng từ origin qua kênh mã hóa,
@@ -144,7 +146,8 @@ type cancelMsg struct {
 	AssignmentID int `json:"assignmentID"`
 }
 
-// heartbeatMsg: member → origin, mỗi 5 s, để origin biết member còn sống.
+// heartbeatMsg: member → origin, mỗi 5 s, để origin biết member còn sống. Ở chế độ
+// swarm origin cũng gửi tin này cho member.
 type heartbeatMsg struct {
 	Active []int `json:"active,omitempty"`
 }

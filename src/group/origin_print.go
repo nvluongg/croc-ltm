@@ -53,6 +53,9 @@ func (o *Origin) printHeader() {
 			fmt.Fprintf(o.out, "  Bỏ qua %d mục không phải file thường (symlink...).\n", o.swarm.skipped)
 		}
 	}
+	if o.swarm != nil {
+		fmt.Fprintf(o.out, "  Mã kiểm tra dữ liệu: %s (máy nào cũng phải thấy đúng mã này)\n", dataCode(o.swarm.manifest))
+	}
 	fmt.Fprintf(o.out, "  Chế độ:  %s\n", mode)
 	o.printThrottle()
 	fmt.Fprintf(o.out, "  Relay:   %s\n", o.cfg.RelayAddress)
@@ -68,6 +71,11 @@ func (o *Origin) printHeader() {
 	}
 	fmt.Fprintln(o.out)
 	fmt.Fprintf(o.out, "Mã nhóm:  %s\n\n", o.code)
+	if o.cfg.Code != "" {
+		fmt.Fprintf(o.out, "Mở lại nhóm bằng mã cũ: máy nào còn đang chạy sẽ tự nối lại, thường trong 15 s\n")
+		fmt.Fprintf(o.out, "(relay công cộng: có thể tới khoảng 1 phút).\n")
+		fmt.Fprintf(o.out, "Máy đã thoát thì chạy lại như dưới đây, cùng thư mục nhận, và chỉ tải phần còn thiếu.\n\n")
+	}
 	fmt.Fprintf(o.out, "Trên mỗi máy thành viên dùng Windows, chạy trong PowerShell:\n")
 	if o.cfg.RelayAddress != models.DEFAULT_RELAY {
 		fmt.Fprintf(o.out, "  $env:CROC_RELAY = \"%s\"\n", o.cfg.RelayAddress)

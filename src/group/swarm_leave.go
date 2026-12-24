@@ -34,7 +34,8 @@ const holdersNeeded = 2
 // Các mốc thời gian. Là biến để test chạy nhanh.
 var (
 	handoverTimeout  = 10 * time.Second // origin chờ member trả lời bàn giao
-	soloStallLimit   = 60 * time.Second // mất origin, không có thêm chunk nào thì dừng
+	soloStallLimit   = 5 * time.Minute  // mất origin, không có thêm chunk nào thì dừng
+	soloStuckNotice  = 10 * time.Second // kẹt chừng này thì hướng dẫn mở lại nhóm
 	soloQuietLimit   = 5 * time.Second  // mọi máy đang nối đều đủ liên tục chừng này thì về
 	soloIdleLimit    = 10 * time.Minute // không ai xin gì trong chừng này thì về
 	stayAnswerLimit  = 5 * time.Second
@@ -213,6 +214,13 @@ func (s *memberSwarm) isFinished() bool {
 	return s.leave.full
 }
 
+// isLeaving: người dùng đã xin về nhưng chưa về được.
+func (s *memberSwarm) isLeaving() bool {
+	s.leave.mu.Lock()
+	defer s.leave.mu.Unlock()
+	return s.leave.leaving
+}
+
 // onSwarmHandover: origin sắp thoát. Từ giờ máy này coi như không còn origin.
 func (mem *member) onSwarmHandover(m message.Message) {
 	var h swarmHandoverMsg
@@ -256,21 +264,35 @@ func (mem *member) userLeaves() bool {
 }
 
 // runSolo tiếp tục khi không còn origin: chưa đủ thì tải tiếp từ các member khác,
-// đủ rồi thì ở lại giúp cho tới khi được về.
-func (mem *member) runSolo(ctx context.Context, lost error) (*MemberResult, error) {
+// đủ rồi thì ở lại giúp cho tới khi được về. Trong lúc đó vẫn tìm người mở lại nhóm;
+// gặp thì trả về entry để theo người đó.
+func (mem *member) runSolo(ctx context.Context, lost error) (*groupEntry, *MemberResult, error) {
 	s := mem.swarm
+	mem.ctl.close() // để relay bỏ room cũ, người mở lại mới dùng được room đó
 	s.mu.Lock()
-	node, handedOver, begun := s.node, s.handedOver, !s.started.IsZero()
+	s.latest.lost = true
+	handedOver, refused, others := s.handedOver, s.refused, len(s.latest.peers)
 	s.mu.Unlock()
-	if node == nil || !begun {
-		return nil, fmt.Errorf("mất kết nối với origin: %w", lost)
-	}
-	if handedOver {
+	node, _ := s.stats()
+	switch {
+	case handedOver:
 		mem.printf("Người gửi đã thoát. Các thành viên tự trao đổi phần còn lại.")
-	} else {
+	case node == nil:
+		mem.printf("[!] Mất kết nối với người gửi (%v). Đang chờ nhóm được mở lại, tối đa %.0f phút.", lost, soloStallLimit.Minutes())
+	default:
 		mem.printf("[!] Mất kết nối với người gửi (%v). Tiếp tục trao đổi với các thành viên khác.", lost)
 	}
-	mem.forgetOrigin(node)
+	s.work.Go(func() { _ = mem.applySwarmPeers(ctx) }) // bỏ origin khỏi danh sách, để không thử nối lại mãi
+
+	seekCtx, stopSeeking := context.WithCancel(ctx)
+	defer stopSeeking()
+	found := make(chan *groupEntry)
+	wait := seekFirst
+	if refused {
+		wait = refusedRetry
+	}
+	go mem.seekOrigin(seekCtx, mem.welcome, others, wait, found)
+
 	ticker := time.NewTicker(min(time.Second, soloQuietLimit/4))
 	defer ticker.Stop()
 	now := time.Now()
@@ -278,21 +300,23 @@ func (mem *member) runSolo(ctx context.Context, lost error) (*MemberResult, erro
 	lastSent, sentAt := int64(0), now // lần cuối máy này gửi được gì cho máy khác
 	quietSince := now                 // từ lúc nào mọi máy đang nối đều đủ
 	var askedAt time.Time
-	saidWaiting := false
+	saidWaiting, saidStuck := false, false
 	for {
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, nil, ctx.Err()
+		case entry := <-found:
+			return entry, nil, nil
 		case err := <-s.failed:
-			return nil, err
+			return nil, nil, err
 		case <-mem.leaveSignal:
 			if mem.userLeaves() {
-				return mem.swarmResult(), nil
+				return nil, mem.swarmResult(), nil
 			}
 		case <-ticker.C:
 		}
 		now = time.Now()
-		stats := node.Stats()
+		node, stats := s.stats()
 		if stats.Have != lastHave {
 			lastHave, haveAt = stats.Have, now
 		}
@@ -300,8 +324,16 @@ func (mem *member) runSolo(ctx context.Context, lost error) (*MemberResult, erro
 			lastSent, sentAt = progress.Sent, now
 		}
 		if !s.isFinished() {
-			if stats.Have < stats.Total && now.Sub(haveAt) >= soloStallLimit {
-				return nil, fmt.Errorf("không còn máy nào gửi tiếp được (đã có %d/%d chunk). %s", stats.Have, stats.Total, resumeHint)
+			stuck := now.Sub(haveAt)
+			if node != nil && stats.Have == stats.Total {
+				stuck = 0 // đủ rồi, đang lưu file
+			}
+			if stuck >= soloStuckNotice && !saidStuck {
+				saidStuck = true
+				mem.printf("[!] Không còn máy nào gửi tiếp được. Chờ thêm tối đa %.0f phút: %s.", (soloStallLimit - stuck).Minutes(), reopenHint)
+			}
+			if stuck >= soloStallLimit {
+				return nil, nil, fmt.Errorf("không còn máy nào gửi tiếp được (đã có %d/%d chunk). %s", stats.Have, stats.Total, resumeHint)
 			}
 			quietSince = now
 			continue
@@ -316,10 +348,10 @@ func (mem *member) runSolo(ctx context.Context, lost error) (*MemberResult, erro
 		switch {
 		case now.Sub(quietSince) >= soloQuietLimit:
 			mem.printf("Mọi máy đang nối đều đã nhận đủ. Kết thúc.")
-			return mem.swarmResult(), nil
+			return nil, mem.swarmResult(), nil
 		case now.Sub(sentAt) >= soloIdleLimit:
 			mem.printf("Không máy nào cần gì nữa. Kết thúc.")
-			return mem.swarmResult(), nil
+			return nil, mem.swarmResult(), nil
 		case !leaving:
 			if !saidWaiting && len(needy) > 0 {
 				saidWaiting = true
@@ -328,7 +360,7 @@ func (mem *member) runSolo(ctx context.Context, lost error) (*MemberResult, erro
 		case now.Sub(askedAt) >= min(stayAskAgainWait, soloQuietLimit):
 			askedAt = now
 			if len(needy) == 0 {
-				return mem.swarmResult(), nil
+				return nil, mem.swarmResult(), nil
 			}
 			ok := s.leave.canGo(holders, func(peer int) bool {
 				askCtx, cancel := context.WithTimeout(ctx, stayAnswerLimit)
@@ -337,23 +369,13 @@ func (mem *member) runSolo(ctx context.Context, lost error) (*MemberResult, erro
 			})
 			if ok {
 				mem.printf("Đã có %d máy khác ở lại thay. Cảm ơn bạn đã giúp.", holdersNeeded)
-				return mem.swarmResult(), nil
+				return nil, mem.swarmResult(), nil
 			}
 			if !mem.saidStay {
 				mem.saidStay = true
 				mem.printf("Còn %d máy chưa xong và chưa đủ %d máy khác ở lại. Máy này sẽ tự thoát ngay khi được (Ctrl+C để thoát ngay).", len(needy), holdersNeeded)
 			}
 		}
-	}
-}
-
-// forgetOrigin bỏ origin khỏi danh sách máy, để không thử nối lại mãi.
-func (mem *member) forgetOrigin(node *swarm.Node) {
-	mem.swarm.mu.Lock()
-	peers := slices.DeleteFunc(slices.Clone(mem.swarm.peers), func(p swarmPeer) bool { return p.ID == originID })
-	mem.swarm.mu.Unlock()
-	if err := node.SetPeers(swarmPeersToNode(peers, mem.settings)); err != nil {
-		mem.printf("[!] Không cập nhật được danh sách máy: %v", err)
 	}
 }
 
@@ -379,7 +401,7 @@ func (mem *member) swarmResult() *MemberResult {
 }
 
 // resumeHint in ra khi member phải dừng mà chưa nhận đủ.
-const resumeHint = "Phần đã tải được giữ lại: ai có đủ dữ liệu chạy lại `croc group send --mode swarm` với đúng file đó, " +
-	"rồi máy này chạy lại `croc group join` với mã nhóm mới và cùng thư mục nhận."
+const resumeHint = "Phần đã tải được giữ lại: " + reopenHint +
+	", rồi máy này chạy lại `croc group join` với mã đó và cùng thư mục nhận."
 
 var errSwarmFailed = errors.New("không lưu được dữ liệu")

@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -23,6 +24,19 @@ func countingRelay(t *testing.T, relay string) (string, *atomic.Int64) {
 // relayProxy đứng trước relay. Quá limit kết nối thì nó từ chối.
 type relayProxy struct {
 	sent, accepted, limit atomic.Int64
+
+	mu    sync.Mutex
+	conns []net.Conn
+}
+
+// cut ngắt mọi kết nối đang có; kết nối mới vẫn được nhận.
+func (p *relayProxy) cut() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, conn := range p.conns {
+		conn.Close()
+	}
+	p.conns = nil
 }
 
 func startRelayProxy(t *testing.T, relay string) (string, *relayProxy) {
@@ -49,6 +63,9 @@ func startRelayProxy(t *testing.T, relay string) (string, *relayProxy) {
 				client.Close()
 				continue
 			}
+			proxy.mu.Lock()
+			proxy.conns = append(proxy.conns, client, server)
+			proxy.mu.Unlock()
 			go func() {
 				_, _ = io.Copy(server, io.TeeReader(client, countWriter{&proxy.sent}))
 				server.Close()

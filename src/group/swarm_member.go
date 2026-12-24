@@ -5,6 +5,10 @@ package group
 // Trình tự: mở cổng swarm trước khi chào origin → nhận manifest → mở lại phần
 // tải dở hoặc tạo mới → nhận danh sách máy (cũng là lệnh bắt đầu) → trao đổi
 // chunk → kiểm tra và lưu file → tiếp tục phục vụ cho tới khi cả nhóm xong.
+//
+// Người gửi có thể hỏng rồi có người khác mở lại nhóm (reopen.go). Mỗi lần nối với
+// một người gửi là một swarmSession, có ID, khóa và Node riêng; dữ liệu đã tải
+// (Store) thì dùng chung cho mọi phiên. Phiên cũ vẫn chạy tới khi phiên mới bắt đầu.
 
 import (
 	"context"
@@ -14,6 +18,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -31,42 +36,59 @@ const swarmTempPrefix = "swarm-"
 const swarmKeepPartial = 7 * 24 * time.Hour
 
 type memberSwarm struct {
-	ln    net.Listener
-	parts swarmParts
+	fileName string     // tên file hoặc thư mục trong thư mục nhận
+	failed   chan error // lỗi không đi tiếp được, để runSolo dừng
+	leave    leaveState
+	work     sync.WaitGroup
+
+	prepareMu sync.Mutex // mỗi lúc chỉ một phiên chuẩn bị nơi lưu
+	applyMu   sync.Mutex // mỗi lúc chỉ một nơi đổi danh sách máy hoặc đổi phiên
 
 	mu       sync.Mutex
 	manifest *swarm.Manifest
 	root     *receivefs.Root
 	store    *swarm.Store
-	node     *swarm.Node
-	peers    []swarmPeer // danh sách mới nhất từ origin (nil = chưa bắt đầu)
-	started  time.Time   // lúc nhận danh sách đầu tiên
+	latest   *swarmSession // phiên với người gửi gần nhất
+	active   *swarmSession // phiên đang trao đổi chunk; nil = chưa bắt đầu
 	closed   bool
 	// handedOver: origin đã báo sắp thoát (swarm_leave.go).
 	handedOver bool
-	failed     chan error // lỗi không đi tiếp được, để runSolo dừng
-	leave      leaveState
-	work       sync.WaitGroup
-
-	reportMu sync.Mutex // giữ trong lúc gửi tin tiến độ, để các tin tới đúng thứ tự
-	reported int        // đã kể cho origin bao nhiêu chunk (Node.Arrivals)
+	refused    bool // vừa gặp người mở lại nhóm bằng dữ liệu khác
 }
 
-// openSwarmPort mở cổng để máy khác nối tới. Mở trước khi biết chế độ, vì số cổng
-// phải có trong group-hello; chế độ khác swarm thì đóng lại ngay sau đó.
-func openSwarmPort() (*memberSwarm, error) {
-	ln, err := swarm.Listen()
-	if err != nil {
-		return nil, err
-	}
-	return &memberSwarm{ln: ln, failed: make(chan error, 1)}, nil
+// swarmSession là những gì gắn với MỘT người gửi.
+type swarmSession struct {
+	id       int // ID của máy này trong phiên
+	ctl      *controlConn
+	ln       net.Listener
+	settings crocSettings
+	parts    swarmParts // chỉ vòng đọc tin dùng
+
+	// memberSwarm.mu bảo vệ các trường này.
+	verified bool        // manifest của người gửi này đúng là dữ liệu đang tải
+	peers    []swarmPeer // danh sách mới nhất từ origin (nil = chưa bắt đầu)
+	lost     bool        // đã mất người gửi này
+	node     *swarm.Node
+	started  time.Time
+
+	ran      chan struct{} // đóng khi runSwarm của phiên này kết thúc
+	reportMu sync.Mutex    // giữ trong lúc gửi tin tiến độ, để các tin tới đúng thứ tự
+	reported int           // đã kể cho origin bao nhiêu chunk (Node.Arrivals)
 }
 
-func (s *memberSwarm) port() int {
-	if s == nil {
-		return 0
+func newMemberSwarm(fileName string) *memberSwarm {
+	return &memberSwarm{fileName: fileName, failed: make(chan error, 1)}
+}
+
+// attach bắt đầu một phiên mới. Chunk vẫn đi theo phiên cũ tới khi người gửi mới gửi
+// danh sách máy (applySwarmPeers).
+func (s *memberSwarm) attach(ses *swarmSession) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if old := s.latest; old != nil && old.peers == nil {
+		old.ln.Close() // chưa từng bắt đầu nên không có Node nào đóng cổng này
 	}
-	return s.ln.Addr().(*net.TCPAddr).Port
+	s.latest, s.handedOver, s.refused = ses, false, false
 }
 
 // close dừng mọi thứ. Gọi nhiều lần được.
@@ -76,12 +98,14 @@ func (s *memberSwarm) close() {
 	}
 	s.mu.Lock()
 	s.closed = true
-	node, store, root := s.node, s.store, s.root
-	s.node, s.store, s.root = nil, nil, nil
+	latest, active, store, root := s.latest, s.active, s.store, s.root
+	s.store, s.root = nil, nil
 	s.mu.Unlock()
-	s.ln.Close()
-	if node != nil {
-		node.Close()
+	if latest != nil {
+		latest.ln.Close()
+	}
+	if active != nil {
+		active.node.Close()
 	}
 	s.work.Wait()
 	if store != nil {
@@ -92,16 +116,30 @@ func (s *memberSwarm) close() {
 	}
 }
 
+// stats: tiến độ hiện tại. node = nil khi chưa bắt đầu trao đổi chunk.
+func (s *memberSwarm) stats() (node *swarm.Node, stats swarm.Stats) {
+	s.mu.Lock()
+	if s.active != nil {
+		node = s.active.node
+	}
+	s.mu.Unlock()
+	if node != nil {
+		stats = node.Stats()
+	}
+	return node, stats
+}
+
 // onSwarmManifest nhận một phần manifest; đủ mọi phần thì chuẩn bị nơi lưu.
 func (mem *member) onSwarmManifest(ctx context.Context, m message.Message) {
+	ses := mem.swarm.latest
 	var part swarmManifestMsg
 	err := decode(m, &part)
 	var data []byte
 	if err == nil {
-		data, err = mem.swarm.parts.add(part)
+		data, err = ses.parts.add(part)
 	}
 	if err != nil {
-		mem.swarmFailed(reasonCrocError, "nhận manifest: "+err.Error())
+		mem.swarmFailed(ses, reasonCrocError, "nhận manifest: "+err.Error())
 		return
 	}
 	if data == nil {
@@ -112,18 +150,49 @@ func (mem *member) onSwarmManifest(ctx context.Context, m message.Message) {
 		err = manifest.Validate()
 	}
 	if err != nil {
-		mem.swarmFailed(reasonCrocError, err.Error())
+		mem.swarmFailed(ses, reasonCrocError, err.Error())
 		return
 	}
 	// Mở lại phần tải dở phải băm lại dữ liệu cũ, có thể lâu: chạy riêng.
 	mem.swarm.work.Go(func() {
-		if err := mem.prepareSwarm(ctx, &manifest); err != nil && ctx.Err() == nil {
-			mem.swarmFailed(reasonIOError, err.Error())
+		if err := mem.prepareSwarm(ctx, ses, &manifest); err != nil && ctx.Err() == nil {
+			mem.swarmFailed(ses, reasonIOError, err.Error())
 		}
 	})
 }
 
-func (mem *member) prepareSwarm(ctx context.Context, manifest *swarm.Manifest) error {
+// prepareSwarm chuẩn bị nơi lưu cho dữ liệu của phiên ses. Đã có nơi lưu từ phiên
+// trước thì chỉ kiểm tra người gửi mới có đúng dữ liệu đó không.
+func (mem *member) prepareSwarm(ctx context.Context, ses *swarmSession, manifest *swarm.Manifest) error {
+	s := mem.swarm
+	s.prepareMu.Lock()
+	defer s.prepareMu.Unlock()
+	s.mu.Lock()
+	have := s.manifest
+	s.mu.Unlock()
+	if have != nil && have.ID() != manifest.ID() {
+		mem.printf("[!] Người gửi mới có dữ liệu khác (mã kiểm tra %s, máy này đang tải %s). Không nhận từ người đó.", dataCode(manifest), dataCode(have))
+		_ = ses.ctl.send(message.TypeGroupSwarmFailed, failedMsg{Reason: reasonOtherData, Detail: "manifest khác với dữ liệu ban đầu"})
+		s.mu.Lock()
+		s.refused = true
+		s.mu.Unlock()
+		ses.ctl.close() // vòng đọc tin sẽ thấy và quay lại runSolo
+		return nil
+	}
+	if have == nil {
+		if err := mem.openSwarmStore(ctx, manifest); err != nil {
+			return err
+		}
+		mem.printf("Mã kiểm tra dữ liệu: %s (máy nào cũng phải thấy đúng mã này).", dataCode(manifest))
+		mem.warnSwarmOverwrite(manifest)
+	}
+	s.mu.Lock()
+	ses.verified = true
+	s.mu.Unlock()
+	return mem.applySwarmPeers(ctx)
+}
+
+func (mem *member) openSwarmStore(ctx context.Context, manifest *swarm.Manifest) error {
 	s := mem.swarm
 	root, err := receivefs.OpenRoot(mem.outDir)
 	if err != nil {
@@ -144,36 +213,14 @@ func (mem *member) prepareSwarm(ctx context.Context, manifest *swarm.Manifest) e
 		root.Close()
 		return err
 	}
-	cfg := swarm.Config{
-		ID: mem.welcome.MemberID, Store: store, Listener: s.ln, Limiter: mem.settings.limiter,
-		OnBadPeer: mem.onSwarmBadPeer,
-		OnAskStay: func(peer int) bool { return s.leave.answer(mem.welcome.MemberID, peer) },
-		OnWarning: func(err error) { mem.printf("[!] %v", err) },
-	}
-	if mem.corrupt {
-		cfg.Tamper = func(chunk int, data []byte) { data[len(data)/2] ^= 0xff }
-	}
-	node, err := swarm.NewNode(cfg)
-	if err != nil {
-		store.Close()
-		root.Close()
-		return err
-	}
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.closed {
-		s.mu.Unlock()
-		node.Close()
 		store.Close()
 		root.Close()
 		return net.ErrClosed
 	}
-	s.manifest, s.root, s.store, s.node = manifest, root, store, node
-	peers := s.peers
-	s.mu.Unlock()
-	mem.warnSwarmOverwrite(manifest)
-	if peers != nil {
-		return mem.applySwarmPeers(ctx)
-	}
+	s.manifest, s.root, s.store = manifest, root, store
 	return nil
 }
 
@@ -201,81 +248,153 @@ func (mem *member) onSwarmPeers(ctx context.Context, m message.Message) {
 	}
 	s := mem.swarm
 	s.mu.Lock()
-	s.peers = append([]swarmPeer{}, list.Peers...) // không để nil: nil nghĩa là chưa bắt đầu
-	ready := s.node != nil
+	ses := s.latest
+	ses.peers = append([]swarmPeer{}, list.Peers...) // không để nil: nil nghĩa là chưa bắt đầu
 	s.mu.Unlock()
-	if ready {
-		if err := mem.applySwarmPeers(ctx); err != nil {
+	// Chạy riêng: đổi phiên phải chờ phiên cũ dừng, mà phiên cũ có thể đang lưu file.
+	s.work.Go(func() {
+		if err := mem.applySwarmPeers(ctx); err != nil && ctx.Err() == nil {
+			mem.swarmFailed(ses, reasonIOError, err.Error())
+		}
+	})
+}
+
+// applySwarmPeers đưa danh sách máy mới nhất vào Node đang chạy. Phiên mới nhất đã
+// sẵn sàng (đúng dữ liệu, đã được lệnh bắt đầu) mà chưa chạy thì chuyển sang nó.
+func (mem *member) applySwarmPeers(ctx context.Context) error {
+	s := mem.swarm
+	s.applyMu.Lock()
+	defer s.applyMu.Unlock()
+	s.mu.Lock()
+	old, ses := s.active, s.active
+	if l := s.latest; l.verified && l.peers != nil {
+		ses = l
+	}
+	closed := s.closed
+	s.mu.Unlock()
+	if closed || ses == nil {
+		return nil
+	}
+	first := ses != old
+	if first {
+		if old != nil {
+			old.node.Close()
+			<-old.ran // có thể đang lưu file
+		}
+		if err := mem.startSwarmNode(ses); err != nil {
+			if errors.Is(err, net.ErrClosed) {
+				return nil
+			}
+			return err
+		}
+	}
+	s.mu.Lock()
+	peers := slices.Clone(ses.peers)
+	if ses.lost {
+		peers = slices.DeleteFunc(peers, func(p swarmPeer) bool { return p.ID == originID })
+	}
+	s.mu.Unlock()
+	if err := ses.node.SetPeers(swarmPeersToNode(peers, ses.settings)); err != nil {
+		if !errors.Is(err, net.ErrClosed) {
 			mem.printf("[!] Không cập nhật được danh sách máy: %v", err)
 		}
 	}
-}
-
-// applySwarmPeers đưa danh sách máy vào Node; lần đầu thì bắt đầu tải.
-func (mem *member) applySwarmPeers(ctx context.Context) error {
-	s := mem.swarm
-	s.mu.Lock()
-	node, peers, first := s.node, s.peers, s.started.IsZero()
-	if node == nil {
-		s.mu.Unlock()
-		return nil
-	}
-	if first {
-		s.started = time.Now()
-	}
-	s.mu.Unlock()
-	if err := node.SetPeers(swarmPeersToNode(peers, mem.settings)); err != nil {
-		return err
-	}
 	if first {
 		mem.printf("[↓] Bắt đầu trao đổi chunk với %d máy...", len(peers))
-		s.work.Go(func() { mem.runSwarm(ctx) })
-		s.work.Go(func() { mem.reportSwarmProgress(ctx) })
+		s.work.Go(func() { mem.runSwarm(ctx, ses) })
+		s.work.Go(func() { mem.reportSwarmProgress(ctx, ses) })
 	}
 	return nil
 }
 
-// runSwarm chờ đủ chunk, kiểm tra SHA-256 từng file, lưu ra thư mục nhận.
-func (mem *member) runSwarm(ctx context.Context) {
+// startSwarmNode tạo Node cho phiên ses và cho nó làm phiên đang chạy.
+func (mem *member) startSwarmNode(ses *swarmSession) error {
 	s := mem.swarm
 	s.mu.Lock()
-	node, store, manifest, started := s.node, s.store, s.manifest, s.started
+	store, closed := s.store, s.closed
 	s.mu.Unlock()
-	if node == nil {
+	if closed {
+		return net.ErrClosed
+	}
+	cfg := swarm.Config{
+		ID: ses.id, Store: store, Listener: ses.ln, Limiter: ses.settings.limiter,
+		OnBadPeer: func(peer, chunk int) {
+			mem.printf("[⛔] Máy #%d gửi chunk %d sai SHA-256: bỏ chunk đó, ngắt máy này và lấy từ máy khác.", peer, chunk)
+			_ = ses.ctl.send(message.TypeGroupSwarmBad, swarmBadMsg{Peer: peer, Chunk: chunk}) // origin đã thoát thì thôi
+		},
+		OnAskStay: func(peer int) bool { return s.leave.answer(ses.id, peer) },
+		OnWarning: func(err error) { mem.printf("[!] %v", err) },
+	}
+	if mem.corrupt {
+		cfg.Tamper = func(chunk int, data []byte) { data[len(data)/2] ^= 0xff }
+	}
+	node, err := swarm.NewNode(cfg)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		node.Close()
+		return net.ErrClosed
+	}
+	ses.node, ses.started, ses.ran = node, time.Now(), make(chan struct{})
+	s.active = ses
+	s.mu.Unlock()
+	return nil
+}
+
+// runSwarm chờ đủ chunk, kiểm tra SHA-256 từng file, lưu ra thư mục nhận. Đã lưu xong
+// từ phiên trước thì chỉ báo cho người gửi mới.
+func (mem *member) runSwarm(ctx context.Context, ses *swarmSession) {
+	defer close(ses.ran)
+	s := mem.swarm
+	s.mu.Lock()
+	store, manifest := s.store, s.manifest
+	s.mu.Unlock()
+	if store == nil {
 		return
 	}
-	err := node.Wait(ctx)
-	if err == nil {
+	err := ses.node.Wait(ctx)
+	saved := s.isFinished()
+	if err == nil && !saved {
 		err = store.Finish(ctx, true)
 	}
 	if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
 		return
 	}
 	if err != nil {
-		mem.swarmFailed(reasonIOError, err.Error())
+		mem.swarmFailed(ses, reasonIOError, err.Error())
 		return
 	}
-	dest := filepath.Join(mem.outDir, mem.welcome.FileName)
-	mem.mu.Lock()
-	mem.received = dest
-	mem.mu.Unlock()
-	s.leave.mu.Lock()
-	s.leave.full = true
-	s.leave.mu.Unlock()
-	progress := swarmProgressOf(node.Stats())
-	mem.printf("[✓] Đã nhận đủ, SHA-256 khớp (%.1f s): %s từ origin, %s từ thành viên khác. Lưu tại %s",
-		time.Since(started).Seconds(), mibText(progress.FromOrigin), mibText(progress.FromMembers), dest)
-	mem.printf("    Máy này đang giúp gửi tiếp cho các máy khác.")
+	duration := time.Since(ses.started)
+	if !saved {
+		dest := filepath.Join(mem.outDir, s.fileName)
+		mem.mu.Lock()
+		mem.received = dest
+		mem.mu.Unlock()
+		s.leave.mu.Lock()
+		s.leave.full = true
+		s.leave.mu.Unlock()
+		progress := swarmProgressOf(ses.node.Stats())
+		mem.printf("[✓] Đã nhận đủ, SHA-256 khớp (%.1f s): %s từ origin, %s từ thành viên khác. Lưu tại %s",
+			duration.Seconds(), mibText(progress.FromOrigin), mibText(progress.FromMembers), dest)
+		mem.printf("    Máy này đang giúp gửi tiếp cho các máy khác.")
+	}
 	// Lỗi gửi thì bỏ qua: origin đã thoát, máy này đang tự chạy (runSolo).
-	duration := time.Since(started).Milliseconds()
-	_ = mem.sendProgress(node, func(p swarmProgressMsg) error {
-		return mem.ctl.send(message.TypeGroupSwarmDone, swarmDoneMsg{ManifestID: manifest.ID(), DurationMs: duration, Progress: p})
+	_ = ses.sendProgress(func(p swarmProgressMsg) error {
+		return ses.ctl.send(message.TypeGroupSwarmDone, swarmDoneMsg{ManifestID: manifest.ID(), DurationMs: duration.Milliseconds(), Progress: p})
 	})
 	if mem.leaveWhenDone {
-		select {
-		case mem.leaveSignal <- struct{}{}:
-		default:
-		}
+		mem.wantLeave()
+	}
+}
+
+// wantLeave: như khi người dùng nhấn Enter.
+func (mem *member) wantLeave() {
+	select {
+	case mem.leaveSignal <- struct{}{}:
+	default: // lần trước chưa xử lý xong
 	}
 }
 
@@ -296,12 +415,11 @@ func swarmProgressOf(stats swarm.Stats) swarmProgressMsg {
 
 // sendProgress gửi tiến độ kèm các chunk vừa nhận, qua hàm send. Kể hết một lần được:
 // file nào cũng có tối đa swarm.MaxChunks chunk.
-func (mem *member) sendProgress(node *swarm.Node, send func(swarmProgressMsg) error) error {
-	s := mem.swarm
+func (s *swarmSession) sendProgress(send func(swarmProgressMsg) error) error {
 	s.reportMu.Lock()
 	defer s.reportMu.Unlock()
-	fresh := node.Arrivals(s.reported)
-	p := swarmProgressOf(node.Stats())
+	fresh := s.node.Arrivals(s.reported)
+	p := swarmProgressOf(s.node.Stats())
 	for _, a := range fresh {
 		p.Got = append(p.Got, a.Chunk, a.From)
 	}
@@ -314,7 +432,7 @@ func (mem *member) sendProgress(node *swarm.Node, send func(swarmProgressMsg) er
 
 // reportSwarmProgress báo tiến độ cho origin mỗi giây, và hiện ra màn hình: một thanh
 // tiến độ cập nhật mỗi giây, hoặc mỗi 5 giây một dòng nếu không phải terminal.
-func (mem *member) reportSwarmProgress(ctx context.Context) {
+func (mem *member) reportSwarmProgress(ctx context.Context, ses *swarmSession) {
 	ticker := time.NewTicker(swarmProgressEvery)
 	defer ticker.Stop()
 	printed := time.Now()
@@ -327,21 +445,22 @@ func (mem *member) reportSwarmProgress(ctx context.Context) {
 		case <-ticker.C:
 		}
 		mem.swarm.mu.Lock()
-		node := mem.swarm.node
+		stopped := mem.swarm.closed || mem.swarm.active != ses // đã chuyển sang phiên khác
+		size := mem.swarm.manifest.Size
 		mem.swarm.mu.Unlock()
-		if node == nil {
+		if stopped {
 			return
 		}
-		stats := node.Stats()
-		_ = mem.sendProgress(node, func(p swarmProgressMsg) error { // hỏng thì loop sẽ thấy
-			return mem.ctl.send(message.TypeGroupSwarmProgress, p)
+		stats := ses.node.Stats()
+		_ = ses.sendProgress(func(p swarmProgressMsg) error { // hỏng thì follow sẽ thấy
+			return ses.ctl.send(message.TypeGroupSwarmProgress, p)
 		})
 		if stats.Have == stats.Total {
 			continue
 		}
 		if mem.status != nil {
 			p := swarmProgressOf(stats)
-			mem.showStatus(swarmStatusText(stats, mem.welcome.Size, meter.add(time.Now(), p.FromOrigin+p.FromMembers)))
+			mem.showStatus(swarmStatusText(stats, size, meter.add(time.Now(), p.FromOrigin+p.FromMembers)))
 			continue
 		}
 		if time.Since(printed) >= swarmPrintEvery {
@@ -351,14 +470,9 @@ func (mem *member) reportSwarmProgress(ctx context.Context) {
 	}
 }
 
-func (mem *member) onSwarmBadPeer(peer, chunk int) {
-	mem.printf("[⛔] Máy #%d gửi chunk %d sai SHA-256: bỏ chunk đó, ngắt máy này và lấy từ máy khác.", peer, chunk)
-	_ = mem.ctl.send(message.TypeGroupSwarmBad, swarmBadMsg{Peer: peer, Chunk: chunk}) // origin đã thoát thì thôi
-}
-
-func (mem *member) swarmFailed(reason, detail string) {
+func (mem *member) swarmFailed(ses *swarmSession, reason, detail string) {
 	mem.printf("[✗] Không nhận được dữ liệu (%s): %s", reason, detail)
-	_ = mem.ctl.send(message.TypeGroupSwarmFailed, failedMsg{Reason: reason, Detail: detail})
+	_ = ses.ctl.send(message.TypeGroupSwarmFailed, failedMsg{Reason: reason, Detail: detail})
 	select {
 	case mem.swarm.failed <- fmt.Errorf("%w: %s", errSwarmFailed, detail):
 	default:

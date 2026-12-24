@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/schollz/croc/v11/src/message"
+	"github.com/schollz/croc/v11/src/swarm"
 	"golang.org/x/time/rate"
 )
 
@@ -62,6 +64,7 @@ type MemberResult struct {
 type member struct {
 	out      io.Writer
 	name     string // tên trong nhóm
+	code     groupCode
 	settings crocSettings
 	ctl      *controlConn
 	welcome  welcomeMsg
@@ -126,6 +129,7 @@ func RunMember(ctx context.Context, cfg MemberConfig) (*MemberResult, error) {
 	}
 	mem := &member{
 		out:      out,
+		code:     code,
 		settings: crocSettings{relay: cfg.RelayAddress, relayPass: cfg.RelayPassword},
 		outDir:   outDir,
 		corrupt:  cfg.CorruptForward,
@@ -148,39 +152,33 @@ func RunMember(ctx context.Context, cfg MemberConfig) (*MemberResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	mem.ctl = joined.ctl
-	defer mem.ctl.close()
-	stopClose := context.AfterFunc(ctx, mem.ctl.close) // Ctrl+C → đóng kênh để vòng đọc thoát
-	defer stopClose()
 
 	// 2. Mở cổng probe, chào origin (group-hello) và chờ group-welcome.
+	mem.name = name
 	mem.probe, err = startProbeListener()
 	if err != nil {
 		mem.printf("[!] Không mở được cổng probe (%v): máy khác sẽ không nối thẳng tới máy này được.", err)
 	}
 	defer mem.probe.close()
-	mem.swarm, err = openSwarmPort()
+	entry, err := mem.enter(ctx, joined.ctl, false)
 	if err != nil {
-		mem.printf("[!] Không mở được cổng để trao đổi chunk: %v", err)
+		return nil, err
+	}
+	if entry.welcome.Mode != modeSwarm {
+		if entry.ln != nil {
+			entry.ln.Close()
+		}
+	} else if entry.ln == nil {
+		entry.close()
+		return nil, errors.New("không mở được cổng nào để trao đổi chunk")
+	} else {
+		mem.swarm = newMemberSwarm(entry.welcome.FileName)
 	}
 	defer func() { mem.swarm.close() }()
-	err = mem.ctl.send(message.TypeGroupHello, helloMsg{
-		Name: name, ObservedIP: mem.ctl.observedIP, RouteIP: mem.ctl.localIP, LANIPs: lanIPs(),
-		ProbePort: mem.probe.port(), SwarmPort: mem.swarm.port(),
-	})
-	if err != nil {
-		return nil, err
-	}
-	if err := mem.readWelcome(); err != nil {
-		return nil, err
-	}
-	if mem.welcome.Mode != modeSwarm {
-		mem.swarm.close()
-		mem.swarm = nil
-	} else if mem.swarm == nil {
-		return nil, errors.New("không mở được cổng nào để trao đổi chunk")
-	}
-	mem.name = name
+	loopCtx, stopLoop := context.WithCancel(ctx)
+	defer stopLoop()
+	mem.adopt(loopCtx, entry)
+	defer func() { mem.ctl.close() }()
 	what, hash := "File", "SHA-256"
 	if mem.welcome.Folder {
 		what, hash = "Thư mục", "mã nội dung"
@@ -203,10 +201,7 @@ func RunMember(ctx context.Context, cfg MemberConfig) (*MemberResult, error) {
 	}
 	mem.printf("Đang chờ origin bắt đầu gửi...")
 
-	// 3. Gửi heartbeat đều đặn và xử lý tin của origin tới khi xong.
-	loopCtx, stopLoop := context.WithCancel(ctx)
-	defer stopLoop()
-	go mem.heartbeat(loopCtx)
+	// 3. Xử lý tin của origin tới khi xong.
 	go mem.forwardLeave(loopCtx, cfg.Leave)
 	result, err := mem.loop(loopCtx)
 	mem.cancelAll()
@@ -279,8 +274,47 @@ var relayInterruptionWait = func() time.Duration {
 // nil khi chạy thật.
 var memberWelcomeHook func()
 
-func (mem *member) readWelcome() error {
-	m, err := mem.ctl.receive(30 * time.Second)
+// enter chào người gửi qua ctl và chờ group-welcome. Hỏng thì đóng ctl. again: máy
+// này đang quay lại sau khi mất người gửi. Chưa đổi gì trong mem: xem adopt.
+func (mem *member) enter(ctx context.Context, ctl *controlConn, again bool) (*groupEntry, error) {
+	entry := &groupEntry{ctl: ctl}
+	stopClose := context.AfterFunc(ctx, ctl.close)
+	defer stopClose()
+	swarmPort := 0
+	if ln, err := swarm.Listen(); err != nil {
+		mem.printf("[!] Không mở được cổng để trao đổi chunk: %v", err)
+	} else {
+		entry.ln, swarmPort = ln, ln.Addr().(*net.TCPAddr).Port
+	}
+	err := ctl.send(message.TypeGroupHello, helloMsg{
+		Name: mem.name, ObservedIP: ctl.observedIP, RouteIP: ctl.localIP, LANIPs: lanIPs(),
+		ProbePort: mem.probe.port(), SwarmPort: swarmPort, Again: again,
+	})
+	if err == nil {
+		err = mem.readWelcome(entry)
+	}
+	if err != nil {
+		entry.close()
+		return nil, err
+	}
+	return entry, nil
+}
+
+// adopt bắt đầu theo người gửi vừa gặp. Gọi trong goroutine của RunMember.
+func (mem *member) adopt(ctx context.Context, entry *groupEntry) {
+	mem.ctl, mem.welcome, mem.probeKey = entry.ctl, entry.welcome, entry.probeKey
+	mem.settings.limiter, mem.ownLimited = entry.limiter, entry.ownLimited
+	context.AfterFunc(ctx, entry.ctl.close) // Ctrl+C → đóng kênh để vòng đọc thoát
+	if mem.swarm != nil {
+		mem.swarm.attach(&swarmSession{id: entry.welcome.MemberID, ctl: entry.ctl, ln: entry.ln, settings: mem.settings})
+	}
+	// Từ giờ cổng probe của máy này trả lời với memberID của nó.
+	mem.probe.setIdentity(entry.welcome.MemberID, entry.probeKey)
+	go mem.heartbeat(ctx, entry.ctl)
+}
+
+func (mem *member) readWelcome(entry *groupEntry) error {
+	m, err := entry.ctl.receive(30 * time.Second)
 	if memberWelcomeHook != nil {
 		memberWelcomeHook()
 	}
@@ -290,46 +324,44 @@ func (mem *member) readWelcome() error {
 	if m.Type != message.TypeGroupWelcome {
 		return fmt.Errorf("tin đầu tiên của origin là %s, mong đợi group-welcome", m.Type)
 	}
-	if err := decode(m, &mem.welcome); err != nil {
+	if err := decode(m, &entry.welcome); err != nil {
 		return err
 	}
 	// Tên file do origin gửi phải là tên file trơn: không được chứa thư mục
 	// hay "..", nếu không một origin xấu có thể ghi file ra ngoài thư mục nhận.
-	name := mem.welcome.FileName
+	name := entry.welcome.FileName
 	if name == "" || name == "." || name == ".." || filepath.Base(name) != name || strings.ContainsAny(name, `/\:`) {
 		return fmt.Errorf("tên file %q từ origin không hợp lệ", name)
 	}
-	if len(mem.welcome.SHA256) != 64 {
+	if len(entry.welcome.SHA256) != 64 {
 		return fmt.Errorf("SHA-256 từ origin không hợp lệ")
 	}
 	// Giới hạn tốc độ gửi tiếp do origin quyết định: mặc định giống origin
 	// (--throttle-scope all), hoặc không giới hạn (--throttle-scope origin).
-	limiter, err := newLimiter(mem.welcome.Throttle)
+	limiter, err := newLimiter(entry.welcome.Throttle)
 	if err != nil {
 		return err
 	}
 	// Giới hạn riêng của máy này. Các chế độ khác không dùng, vì ở đó origin tính
 	// hạn chờ mỗi lượt theo giới hạn chung và sẽ hủy lượt của máy chậm hơn.
-	if own := limiterRate(mem.ownLimiter); own > 0 && mem.welcome.Mode == modeSwarm {
+	if own := limiterRate(mem.ownLimiter); own > 0 && entry.welcome.Mode == modeSwarm {
 		if given := limiterRate(limiter); given == 0 || own < given {
-			limiter, mem.ownLimited = mem.ownLimiter, true
+			limiter, entry.ownLimited = mem.ownLimiter, true
 		}
 	}
-	mem.settings.limiter = limiter
-	// Khóa probe: từ giờ cổng probe của máy này trả lời với memberID của nó.
-	key, err := hex.DecodeString(mem.welcome.ProbeKey)
+	entry.limiter = limiter
+	key, err := hex.DecodeString(entry.welcome.ProbeKey)
 	if err != nil || len(key) != 32 {
 		return fmt.Errorf("khóa probe từ origin không hợp lệ")
 	}
-	mem.probeKey = key
-	mem.probe.setIdentity(mem.welcome.MemberID, key)
+	entry.probeKey = key
 	return nil
 }
 
 // answerProbe: origin nhờ máy này thử nối thẳng tới vài máy khác (probe.go).
-func (mem *member) answerProbe(ctx context.Context, p probeMsg) {
-	results := runProbes(ctx, mem.name, p.Targets, mem.probeKey)
-	if err := mem.ctl.send(message.TypeGroupProbeResult, probeResultMsg{ProbeID: p.ProbeID, Results: results}); err != nil {
+func (mem *member) answerProbe(ctx context.Context, ctl *controlConn, key []byte, p probeMsg) {
+	results := runProbes(ctx, mem.name, p.Targets, key)
+	if err := ctl.send(message.TypeGroupProbeResult, probeResultMsg{ProbeID: p.ProbeID, Results: results}); err != nil {
 		mem.printf("[!] Không báo được kết quả probe cho origin: %v", err)
 	}
 }
@@ -344,25 +376,52 @@ func (mem *member) forwardLeave(ctx context.Context, enter <-chan struct{}) {
 			if !ok {
 				return
 			}
-			select {
-			case mem.leaveSignal <- struct{}{}:
-			default: // lần nhấn trước chưa xử lý xong
-			}
+			mem.wantLeave()
 		}
 	}
 }
 
-// loop đọc tin của origin tới khi nhận group-finished hoặc mất kết nối.
-// Ở chế độ swarm, mất origin thì tiếp tục với các member khác (runSolo).
+// loop theo người gửi tới khi xong. Ở chế độ swarm, mất người gửi thì tiếp tục với
+// các member khác (runSolo), và gặp người mở lại nhóm thì theo người đó.
 func (mem *member) loop(ctx context.Context) (*MemberResult, error) {
+	for {
+		result, lost, err := mem.follow(ctx)
+		if lost == nil {
+			return result, err
+		}
+		entry, result, err := mem.runSolo(ctx, lost)
+		if entry == nil {
+			return result, err
+		}
+		mem.adopt(ctx, entry)
+		mem.printf("[↻] Đã nối lại với người gửi (giờ là thành viên #%d). Đang chờ bắt đầu lại; phần đã tải được giữ nguyên.", entry.welcome.MemberID)
+		if mem.swarm.isLeaving() {
+			mem.wantLeave() // người dùng đã xin về từ trước
+		}
+	}
+}
+
+// originSilenceLimit: người gửi báo "còn sống" mỗi 5 s (Origin.beat). Không nghe gì
+// lâu chừng này thì coi như đã mất, ví dụ máy đó tắt nguồn hoặc rút mạng.
+var originSilenceLimit = 20 * time.Second
+
+// follow đọc tin của origin tới khi nhận group-finished hoặc được về. lost khác nil
+// nếu mất kết nối ở chế độ swarm.
+func (mem *member) follow(ctx context.Context) (result *MemberResult, lost, err error) {
 	type received struct {
 		m   message.Message
 		err error
 	}
 	messages := make(chan received)
+	ctl := mem.ctl
 	go func() {
+		limit := time.Duration(0) // bản cũ không báo "còn sống": chờ bao lâu cũng được
 		for {
-			m, err := mem.ctl.receive(0)
+			m, err := ctl.receive(limit)
+			if err == nil && m.Type == message.TypeGroupHeartbeat {
+				limit = originSilenceLimit
+				continue
+			}
 			select {
 			case messages <- received{m, err}:
 			case <-ctx.Done():
@@ -377,11 +436,11 @@ func (mem *member) loop(ctx context.Context) (*MemberResult, error) {
 		var m message.Message
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, nil, ctx.Err()
 		case <-mem.leaveSignal:
 			if mem.userLeaves() {
 				mem.printf("Máy này đã nhận đủ và thoát. Người gửi vẫn đang phục vụ các máy khác.")
-				return mem.swarmResult(), nil
+				return mem.swarmResult(), nil, nil
 			}
 			if mem.swarm != nil && mem.swarm.isFinished() {
 				mem.printf("Người gửi đang bàn giao để thoát; máy này sẽ xin về ngay sau đó.")
@@ -389,10 +448,10 @@ func (mem *member) loop(ctx context.Context) (*MemberResult, error) {
 			continue
 		case got := <-messages:
 			if got.err != nil && mem.swarm != nil && ctx.Err() == nil {
-				return mem.runSolo(ctx, got.err)
+				return nil, got.err, nil
 			}
 			if got.err != nil {
-				return nil, fmt.Errorf("mất kết nối với origin: %w", got.err)
+				return nil, nil, fmt.Errorf("mất kết nối với origin: %w", got.err)
 			}
 			m = got.m
 		}
@@ -417,7 +476,7 @@ func (mem *member) loop(ctx context.Context) (*MemberResult, error) {
 				mem.printf("[?] group-probe hỏng: %v", err)
 				continue
 			}
-			go mem.answerProbe(ctx, p)
+			go mem.answerProbe(ctx, mem.ctl, mem.probeKey, p)
 		case message.TypeGroupCancel:
 			var c cancelMsg
 			if err := decode(m, &c); err == nil {
@@ -442,7 +501,7 @@ func (mem *member) loop(ctx context.Context) (*MemberResult, error) {
 			mem.mu.Lock()
 			received := mem.received
 			mem.mu.Unlock()
-			return &MemberResult{MemberID: mem.welcome.MemberID, FilePath: received, Total: total}, nil
+			return &MemberResult{MemberID: mem.welcome.MemberID, FilePath: received, Total: total}, nil, nil
 		default:
 			mem.printf("[?] origin gửi tin %s, bỏ qua", m.Type)
 		}
@@ -704,7 +763,7 @@ func (mem *member) reportFailed(assignmentID int, reason, detail string) {
 }
 
 // heartbeat báo origin "còn sống" mỗi 5 s, kèm các lượt đang chạy.
-func (mem *member) heartbeat(ctx context.Context) {
+func (mem *member) heartbeat(ctx context.Context, ctl *controlConn) {
 	ticker := time.NewTicker(heartbeatEvery)
 	defer ticker.Stop()
 	for {
@@ -712,7 +771,7 @@ func (mem *member) heartbeat(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if err := mem.ctl.send(message.TypeGroupHeartbeat, heartbeatMsg{Active: mem.activeIDs()}); err != nil {
+			if err := ctl.send(message.TypeGroupHeartbeat, heartbeatMsg{Active: mem.activeIDs()}); err != nil {
 				return
 			}
 		}

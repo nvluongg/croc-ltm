@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/schollz/croc/v11/src/message"
@@ -63,6 +64,9 @@ type OriginConfig struct {
 	Start <-chan struct{}
 	// LeaveWhenSafe: tự thoát ngay khi có hai member giữ đủ dữ liệu (chỉ swarm).
 	LeaveWhenSafe bool
+	// Code: mở lại nhóm bằng mã cũ này thay vì tạo mã mới (chỉ swarm, xem reopen.go).
+	// Rỗng = tạo nhóm mới. BÍ MẬT như mọi mã nhóm: không ghi log.
+	Code string
 	// UI mở trang web theo dõi trên 127.0.0.1 (chỉ chế độ swarm, xem ui.go).
 	UI bool
 }
@@ -249,6 +253,9 @@ func NewOrigin(cfg OriginConfig) (*Origin, error) {
 	if cfg.UI && cfg.Mode != modeSwarm {
 		return nil, fmt.Errorf("--ui chỉ dùng được với --mode swarm, không dùng được với %s", cfg.Mode)
 	}
+	if cfg.Code != "" && cfg.Mode != modeSwarm {
+		return nil, fmt.Errorf("--reuse-code chỉ dùng được với --mode swarm, không dùng được với %s", cfg.Mode)
+	}
 	cfg.Slots = max(cfg.Slots, 1)
 	switch cfg.ThrottleScope {
 	case "":
@@ -290,9 +297,11 @@ func NewOrigin(cfg OriginConfig) (*Origin, error) {
 	if err != nil {
 		return nil, err
 	}
-	code, err := NewGroupCode()
-	if err != nil {
-		return nil, err
+	code := strings.ToLower(strings.TrimSpace(cfg.Code))
+	if code == "" {
+		if code, err = NewGroupCode(); err != nil {
+			return nil, err
+		}
 	}
 	parsed, err := parseGroupCode(code)
 	if err != nil {
@@ -332,6 +341,25 @@ func (o *Origin) Run(ctx context.Context) (*OriginResult, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	o.ctx = ctx
+	if o.swarm != nil {
+		seat := newOriginSeat(o.cfg.RelayAddress, o.cfg.RelayPassword, o.parsed)
+		if o.cfg.Code != "" {
+			o.printf("Đang kiểm tra nhóm đã có người gửi chưa...")
+			err := seat.claim(ctx)
+			for ; errors.Is(err, errRelayRateLimited); err = seat.claim(ctx) {
+				o.printf("[!] %v", err)
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-time.After(rateLimitBackoff):
+				}
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+		go seat.hold(ctx)
+	}
 	o.startOriginProbe()
 	defer o.probe.close()
 	o.openLog()
@@ -542,6 +570,7 @@ func (o *Origin) onMemberJoined(e evMemberJoined) {
 	}
 	if o.swarm != nil {
 		o.swarmMemberJoined(m)
+		go o.beat(m.ctl)
 	}
 	go o.readMember(m.id, m.ctl)
 	o.printf("[+] Thành viên #%d %s (%s) đã vào nhóm. Hiện có %d thành viên.", m.id, m.name, e.hello.RouteIP, len(o.members))
@@ -549,7 +578,11 @@ func (o *Origin) onMemberJoined(e evMemberJoined) {
 		"member": m.id, "name": m.name, "requestedName": e.hello.Name,
 		"routeIp": e.hello.RouteIP, "lanIps": e.hello.LANIPs, "observedIp": e.hello.ObservedIP,
 	})
-	if clash != nil {
+	switch {
+	case clash == nil:
+	case e.hello.Again && !clash.online:
+		o.printf("[↻] #%d chính là #%d %s vừa nối lại sau khi bị đứt.", m.id, clash.id, clash.name)
+	default:
 		o.printf("[!] Tên %q trùng với thành viên #%d, nên trong nhóm gọi máy mới là %q. Lần sau hãy chạy join với --name khác.",
 			e.hello.Name, clash.id, name)
 	}
@@ -591,6 +624,20 @@ func (o *Origin) memberThrottle() string {
 		return ""
 	}
 	return o.cfg.ThrottleUpload
+}
+
+// beat báo cho member mỗi 5 s rằng người gửi còn sống. Chạy ở goroutine riêng, vì
+// vòng lặp chính có lúc phải chờ ổ đĩa ghi log.
+func (o *Origin) beat(ctl *controlConn) {
+	ticker := time.NewTicker(heartbeatEvery)
+	defer ticker.Stop()
+	for ctl.send(message.TypeGroupHeartbeat, heartbeatMsg{}) == nil {
+		select {
+		case <-o.ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 // readMember đọc liên tục các tin của một member và đưa vào vòng lặp chính.

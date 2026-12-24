@@ -39,6 +39,7 @@ func groupCommand() *cli.Command {
 					&cli.StringFlag{Name: "throttleUpload", Value: "", Usage: "giới hạn tốc độ gửi của MỖI MÁY, ví dụ 500k. Mặc định áp cho cả origin lẫn mọi thành viên khi gửi tiếp (xem --throttle-scope); mỗi máy dùng chung giới hạn cho mọi lượt nó gửi"},
 					&cli.StringFlag{Name: "throttle-scope", Value: "all", Usage: "--throttleUpload áp cho ai: all (origin và mọi thành viên) hoặc origin (chỉ origin, thành viên gửi tiếp không giới hạn)"},
 					&cli.BoolFlag{Name: "leave-when-safe", Usage: "swarm: tự thoát khi đã có 2 thành viên giữ đủ dữ liệu cho những máy chưa xong (không có cờ này thì nhấn Enter)"},
+					&cli.BoolFlag{Name: "reuse-code", Usage: "swarm: mở lại nhóm bằng mã cũ trong biến CROC_SECRET, khi người gửi đã hỏng hoặc đã thoát. Ai có đúng dữ liệu cũng làm được"},
 					&cli.BoolFlag{Name: "ui", Usage: "swarm: mở trang web trên máy này để xem trực tiếp chunk nào đi từ máy nào sang máy nào"},
 					&cli.StringFlag{Name: "log-dir", Value: "logs", Usage: "thư mục ghi log JSONL của lần gửi (\"\" = không ghi log). Xem bảng bằng: croc group report"},
 				},
@@ -93,6 +94,12 @@ func groupSend(c *cli.Context) error {
 	if c.Args().Len() != 1 {
 		return errors.New("cần đúng 1 file (hoặc 1 thư mục với --mode swarm). Ví dụ: croc group send --expect 3 --mode par .\\phim.mp4")
 	}
+	code := ""
+	if c.Bool("reuse-code") {
+		if code = strings.TrimSpace(os.Getenv("CROC_SECRET")); code == "" {
+			return errors.New("--reuse-code cần mã nhóm cũ. Trong PowerShell chạy: $env:CROC_SECRET = \"<mã nhóm cũ>\" rồi chạy lại")
+		}
+	}
 	setGroupLogLevel(c)
 	defer keepStderr()()
 	relay := c.String("relay")
@@ -115,6 +122,7 @@ func groupSend(c *cli.Context) error {
 		Start:          start,
 		LeaveWhenSafe:  c.Bool("leave-when-safe"),
 		UI:             c.Bool("ui"),
+		Code:           code,
 	})
 	if err != nil {
 		return err
