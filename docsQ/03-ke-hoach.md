@@ -10,12 +10,12 @@
 | Mục | Giá trị |
 |---|---|
 | Cập nhật lần cuối | 2026-12-24 |
-| Nhánh làm việc | `feat/swarm` (đã push tới `be8e7147`; các commit sau đó mới có trên máy) |
+| Nhánh làm việc | `feat/swarm` (đã push tới `651278c3` ngày 2026-12-24) |
 | **Ngày demo** | **Chủ nhật 10/01/2027.** Ngừng thêm tính năng từ tối 03/01 |
 | Commit nền | `88fe70a4` (croc 11.7.5 + `nvl-group`) |
 | Đã xong | Phase 0–5, 8, 9, 11, 12 (trừ 12.4); phần của Claude trong Phase 10; Phase 6 trừ bước 2–4 của việc 6.4 |
 | Lỗi đã sửa | L1, L2 (`c8302f7a`), L3 (`497c53fb`), L4 (`8fb84d71`), L5 (`e4cfa031`) |
-| **Tiếp theo** | **Nhóm đo laptop lần 1 ngày 26–27/12** ([6.4](#64-việc-tiếp-theo-thử-trên-windows-và-nhiều-laptop), 10.4, 10.5). **Build lại exe từ commit mới nhất trước khi đo**: bản cũ còn lỗi L5, máy nào rớt mạng giữa buổi là không vào lại được. Ngày 28/12 chốt 10.6. Claude làm tiếp được ngay: Phase 13. Lịch cả đợt ở [đầu phần 5B](#5b-kế-hoạch-tới-ngày-demo-phase-813) |
+| **Tiếp theo** | **Nhóm đo laptop lần 1 ngày 26–27/12** ([6.4](#64-việc-tiếp-theo-thử-trên-windows-và-nhiều-laptop), 10.4, 10.5). **Build lại exe từ commit mới nhất trước khi đo**: bản cũ còn lỗi L5, máy nào rớt mạng giữa buổi là không vào lại được. Ngày 28/12 chốt 10.6. Claude làm tiếp được ngay: 13.3, 13.4. Lịch cả đợt ở [đầu phần 5B](#5b-kế-hoạch-tới-ngày-demo-phase-813) |
 | Đang chờ quyết định | Các mục ở [phần 8](#8-việc-cần-bạn-và-nhóm-chốt) |
 
 ### Bảng tiến độ
@@ -38,7 +38,7 @@ Ký hiệu: ✅ xong · 🔄 đang làm · ⬜ chưa làm · ⏸️ tạm hoãn
 | 10 | Kiểm chứng: `-race`, mạng ảo Docker, laptop (gồm việc 6.4) | 8, 9 | 🔄 xong 10.1–10.3 và công cụ cho 10.5; còn đo laptop | xem `git log` |
 | 11 | Trang theo dõi trực tiếp | 9 | ✅ | xem `git log` |
 | 12 | Mở lại nhóm khi người gửi hỏng hoặc đã thoát | 9 | ✅ trừ 12.4 (tuỳ chọn) | `e4cfa031`, `f8851ad8` |
-| 13 | Tài liệu, tập demo, vấn đáp | 10, 11 | ⬜ | |
+| 13 | Tài liệu, tập demo, vấn đáp | 10, 11 | 🔄 xong 13.1, 13.2 | xem `git log` |
 
 **Báo thành viên kia:** `src/group` đã bị sửa (L1, L2, L5, và các điểm nối của swarm). `protocolVersion` tăng từ 1 lên 2, nên bản build cũ và mới **không vào chung một nhóm được**.
 
@@ -78,6 +78,7 @@ Mỗi phiên thêm **một dòng ở trên cùng**.
 
 | Ngày | Ai | Đã làm | Dừng ở đâu, lưu ý |
 |---|---|---|---|
+| 2026-12-24 | Claude | **Xong 13.1, 13.2**: viết [04-demo.md](04-demo.md), diễn tập các cảnh trên một laptop bằng chương trình thật. Đã push `feat/swarm` | Chưa thử trên nhiều laptop, chưa thử phương án (a). Đề xuất lấy (b) làm chính. Tiếp theo: 13.3, 13.4 |
 | 2026-12-24 | Claude | **Xong Phase 12 trừ 12.4**: mở lại nhóm bằng cùng mã (`--reuse-code`), thành viên tự nối lại, mã kiểm tra dữ liệu. Tìm ra và sửa L5. Đổi 13.1, 13.2 sang viết ở `docsQ/04-demo.md` | Chưa push. `croc-nvl.exe` trong repo vẫn là bản `ca27f843`: build lại trước khi đóng gói. 12.4 chờ bạn quyết định |
 | 2026-12-24 | Claude | **Xong Phase 11**: trang theo dõi `--ui`, phát lại `report --replay`, thanh tiến độ ở máy nhận. Nhờ log mới mà tìm ra vì sao có lần chậm hơn 30 s: tải xong rồi, nhưng **lưu file phải chờ ổ đĩa** (11.7). Đã push các commit của Phase 10 | Chưa push Phase 11. Buổi đo laptop dùng exe build sau commit này; `--ui` không bắt buộc, log nào cũng phát lại được |
 | 2026-12-24 | Claude | **Xong 10.1–10.3**: `-race` sạch (sửa một chỗ tranh `os.Stderr` ở `par`, `p2p`); tìm ra vì sao người gửi thoát chậm; mạng ảo có NAT trong Docker. Thêm lệnh đo multicast | Mạng ảo xác nhận Phase 9, nhưng cho thấy Phase 8 **chỉ có lợi rõ khi máy yếu tự đặt `--throttleUpload`** |
@@ -759,8 +760,8 @@ $env:CROC_SECRET = "<mã nhóm cũ>"
 
 ### Phase 13: tài liệu, tập demo, vấn đáp
 
-- [ ] 13.1 Viết `docsQ/04-demo.md`: kịch bản demo cho swarm, với ba phương án mạng (a), (b), (c). Các cảnh: so `p2p` với `swarm` có trang theo dõi; một máy gửi chunk giả; tắt người gửi rồi mở lại; Wireshark ở cổng 9050–9059.
-- [ ] 13.2 Phần đầu của `docsQ/04-demo.md`: build, đóng gói, cài lên từng máy, 5 rule firewall, kiểm tra trước giờ demo (lấy từ 6.4, bước 2). Tài liệu trong `docs/` giữ nguyên, không cập nhật (chốt 2026-12-24); muốn biết cách chạy swarm thì chỉ đọc `docsQ`.
+- [x] 13.1 Viết [`docsQ/04-demo.md`](04-demo.md): kịch bản demo cho swarm, với ba phương án mạng (a), (b), (c). Các cảnh: so `p2p` với `swarm` có trang theo dõi; một máy gửi chunk giả; tắt người gửi rồi mở lại; Wireshark ở cổng 9050–9059.
+- [x] 13.2 Phần đầu của `docsQ/04-demo.md`: build, đóng gói, cài lên từng máy, 5 rule firewall, kiểm tra trước giờ demo (lấy từ 6.4, bước 2). Tài liệu trong `docs/` giữ nguyên, không cập nhật (chốt 2026-12-24); muốn biết cách chạy swarm thì chỉ đọc `docsQ`.
 - [ ] 13.3 Báo cáo: bài toán → croc gốc làm gì → ba bước cải tiến (`p2p`, swarm, thích ứng) → số đo → giới hạn. Phần H1 và H2 nên kể đủ: đo ra vấn đề, tìm nguyên nhân, sửa, đo lại.
 - [ ] 13.4 Chia phần để ai cũng giải thích được code: (1) relay, room, PAKE, kênh điều khiển; (2) manifest, bitfield, lưu và tải tiếp; (3) chọn chunk, super-seeding, thích ứng tốc độ; (4) kết nối mã hoá, cụm mạng, relay giữa các mạng, trang theo dõi. Mỗi phần có khoảng 10 câu hỏi kèm trả lời ngắn và chỗ trong code.
 - [ ] 13.5 Tập đủ hai lần, bấm giờ. Có một lần **cố ý rút mạng** để tập xử lý sự cố.
@@ -814,5 +815,6 @@ Trước khi mở Pull Request, `AGENTS.md` của repo yêu cầu chạy `go fix
 | 7 | Có làm UDP multicast không? | Chờ số đo ở 10.5 | 28/12 |
 | 8 | Ai phụ trách phần nào khi vấn đáp? | Bốn phần ở 13.4 | 29/12 |
 | 9 | Có làm tự động kế nhiệm (12.4) không? | Không, trước demo. Lý do ở 12.4 | 03/01 |
+| 10 | Phương án mạng nào làm chính hôm demo? | (b): chung một hotspot, relay trên laptop. (a) là cảnh phụ nếu lần đo e chạy tốt. Lý do ở [04-demo.md, mục 1](04-demo.md#1-chọn-phương-án-mạng) | 03/01 |
 | 4 | Có mấy laptop để đo, dùng wifi hay dây? | Ít nhất 4 máy; có switch dây càng tốt | 6.4 |
 | 5 | ~~Cần mấy người nhận đủ thì origin được thoát?~~ | **Đã chốt: 2** (2026-12-23) | – |
