@@ -43,6 +43,7 @@ const (
 	logSwarmMemberDone = "swarm_member_done"
 	logSwarmBadChunk   = "swarm_bad_chunk"
 	logSwarmHandover   = "swarm_handover" // origin thoát sớm, thay cho group_finished
+	logSwarmProgress   = "swarm_progress" // mỗi giây (ui.go)
 )
 
 // logTimeFormat: RFC 3339, mili giây, UTC (đuôi "Z").
@@ -140,9 +141,16 @@ func (o *Origin) openLog() {
 	o.log = log
 }
 
-// logEvent ghi một sự kiện; lỗi ghi chỉ báo một lần.
+// logEvent ghi một sự kiện vào log và đưa lên trang theo dõi nếu có; lỗi ghi chỉ báo
+// một lần.
 func (o *Origin) logEvent(event string, fields map[string]any) {
-	if err := o.log.write(time.Now(), event, fields); err != nil && !o.logFailed {
+	now := time.Now()
+	if o.ui != nil {
+		if line, err := encodeEvent(now, event, fields); err == nil {
+			o.ui.add(line)
+		}
+	}
+	if err := o.log.write(now, event, fields); err != nil && !o.logFailed {
 		o.logFailed = true
 		o.printf("[!] Không ghi được log %s: %v", o.log.path, err)
 	}
@@ -164,12 +172,16 @@ func (o *Origin) logAssignmentFields(a *assignment) map[string]any {
 
 // logGroupCreatedEvent: sự kiện đầu tiên, mô tả cấu hình của lần chạy.
 func (o *Origin) logGroupCreatedEvent() {
-	o.logEvent(logGroupCreated, map[string]any{
+	fields := map[string]any{
 		"format": logFormatVersion, "groupId": o.groupID, "mode": o.cfg.Mode, "slots": o.cfg.Slots,
 		"expect": o.cfg.Expect, "file": o.fileName, "bytes": o.size, "sha256": o.sha,
 		"throttleBps": limiterRate(o.limiter), "throttleScope": o.cfg.ThrottleScope,
 		"relay": o.cfg.RelayAddress, // chỉ địa chỉ; mật khẩu relay KHÔNG ghi
-	})
+	}
+	if o.swarm != nil {
+		fields["chunks"] = o.swarm.manifest.ChunkCount()
+	}
+	o.logEvent(logGroupCreated, fields)
 }
 
 // logClusters ghi cụm LAN hiện tại (lúc bắt đầu và mỗi khi thay đổi).
@@ -225,6 +237,7 @@ func (o *Origin) logGroupFinishedEvent(r *OriginResult) {
 		})
 	}
 	if o.swarm != nil {
+		o.logSwarmProgress() // các chunk cuối cùng
 		var uploaded int64
 		for _, m := range r.Members {
 			uploaded += m.Uploaded

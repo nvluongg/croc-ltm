@@ -43,6 +43,7 @@ type testGroupOptions struct {
 	relayPerIP    int
 	relayRejected *atomic.Int32
 	out           io.Writer // nil: origin in vào buffer (in ra khi lỗi), member bỏ đi
+	ui            bool      // mở trang theo dõi và đọc nó như trình duyệt (testGroupRun.page)
 }
 
 type testGroupRun struct {
@@ -55,6 +56,7 @@ type testGroupRun struct {
 	code     string // mã nhóm, để test kiểm tra không có trong log
 	// swarmKeys: khóa gốc và khóa từng cặp của chế độ swarm (hex và base64).
 	swarmKeys []string
+	page      string // mọi byte mà trang theo dõi đã gửi cho trình duyệt (opts.ui)
 }
 
 // runTestGroup chạy relay + origin + các member, chờ cả nhóm xong.
@@ -72,7 +74,12 @@ func runTestGroup(t *testing.T, opts testGroupOptions) testGroupRun {
 	if opts.out != nil {
 		originOut, memberOut = opts.out, opts.out
 	}
+	var uiScreen lockedBuffer
+	if opts.ui {
+		originOut = io.MultiWriter(originOut, &uiScreen)
+	}
 	origin, err := NewOrigin(OriginConfig{
+		UI:           opts.ui,
 		RelayAddress: relay, RelayPassword: opts.relayPass, FilePath: source,
 		Expect: opts.members, Mode: opts.mode, Slots: opts.slots, ThrottleUpload: opts.throttle,
 		ThrottleScope: opts.throttleScope, Out: originOut, LogDir: t.TempDir(),
@@ -96,6 +103,20 @@ func runTestGroup(t *testing.T, opts testGroupOptions) testGroupRun {
 	// đã kịp mở các room chờ. Không chờ thì member có thể vào room trống trước
 	// origin và phải dò lại sau joinRetryEvery (5 s), làm test chậm.
 	time.Sleep(300 * time.Millisecond)
+
+	pages := make(chan string, 1)
+	if opts.ui {
+		url := uiURLOf(t, &uiScreen)
+		go func() {
+			_, _, raw, err := readEvents(ctx, url)
+			if err != nil {
+				t.Errorf("đọc trang theo dõi: %v", err)
+			}
+			pages <- raw
+		}()
+	} else {
+		pages <- ""
+	}
 
 	// Mỗi member có context riêng để test có thể cho một máy "rớt mạng".
 	var dropMu sync.Mutex
@@ -176,8 +197,8 @@ func runTestGroup(t *testing.T, opts testGroupOptions) testGroupRun {
 		}
 	}
 	return testGroupRun{
-		swarmKeys: swarmKeys,
-		origin:    got.result, outDirs: outDirs, sha: sha, screen: originBuffer.String(),
+		swarmKeys: swarmKeys, page: <-pages,
+		origin: got.result, outDirs: outDirs, sha: sha, screen: originBuffer.String(),
 		probeKey: hex.EncodeToString(origin.probeKey), dropped: dropped, code: origin.Code(),
 	}
 }
@@ -623,7 +644,7 @@ func groupSecretsChild(t *testing.T) {
 	mu.Unlock()
 
 	// Chế độ swarm: khóa gốc và khóa từng cặp máy cũng là bí mật.
-	swarmRun := runTestGroup(t, testGroupOptions{relayPass: relayPass, mode: modeSwarm, members: 3, corruptFirst: true, out: os.Stdout})
+	swarmRun := runTestGroup(t, testGroupOptions{relayPass: relayPass, mode: modeSwarm, members: 3, corruptFirst: true, out: os.Stdout, ui: true})
 	// may-1 gian lận nên bị cấm khi có hai máy báo; nó có kịp nhận đủ trước đó hay
 	// không là tuỳ lúc. Chỉ các máy trung thực phải nhận đúng.
 	honest, result := swarmRun, *swarmRun.origin
@@ -643,15 +664,19 @@ func groupSecretsChild(t *testing.T) {
 		t.Fatalf("không đọc được log: %v", err)
 	}
 	logData = append(logData, swarmLog...)
+	if !strings.Contains(swarmRun.page, logSwarmProgress) {
+		t.Fatal("trang theo dõi không có dữ liệu; test chưa kiểm tra được gì")
+	}
+	logData = append(logData, swarmRun.page...)
 	leakedInLog := 0
 	for _, secret := range append([]string{run.code, swarmRun.code}, secrets...) {
 		if bytes.Contains(logData, []byte(secret)) {
 			leakedInLog++
 		}
 	}
-	t.Logf("số bí mật (mã nhóm + code croc + mật khẩu relay + khóa probe) xuất hiện trong file log: %d/%d", leakedInLog, len(secrets)+1)
+	t.Logf("số bí mật (mã nhóm + code croc + mật khẩu relay + khóa probe) xuất hiện trong file log và trang theo dõi: %d/%d", leakedInLog, len(secrets)+1)
 	if leakedInLog > 0 {
-		t.Errorf("lộ %d bí mật vào file log", leakedInLog)
+		t.Errorf("lộ %d bí mật vào file log hoặc trang theo dõi", leakedInLog)
 	}
 	if err := os.WriteFile(os.Getenv("GROUP_SECRETS_FILE"), []byte(strings.Join(secrets, "\n")), 0o600); err != nil {
 		t.Fatal(err)

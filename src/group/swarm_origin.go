@@ -59,6 +59,8 @@ type originSwarm struct {
 	groups    map[int]int          // nhóm hé lộ chunk đã báo cho Node
 	reports   map[int][]int        // máy bị báo → các máy đã báo
 	printedAt time.Time
+	loggedAt  time.Time // lần cuối ghi swarm_progress
+	got       []int     // chunk vừa có mà chưa ghi (logSwarmProgress)
 
 	// Origin thoát sớm (swarm_leave.go).
 	leaving  bool      // người gửi muốn thoát khi an toàn
@@ -73,6 +75,7 @@ type swarmMember struct {
 	progressAt time.Time // lần cuối số chunk tăng
 	linkedAt   time.Time // lần cuối thấy có kết nối (hoặc lúc bắt đầu)
 	started    bool
+	arrived    *swarm.Bitfield // các chunk đã ghi nhận nguồn (swarmArrived)
 }
 
 func newOriginSwarm(path string) (*originSwarm, error) {
@@ -176,7 +179,7 @@ func (o *Origin) swarmTick(now time.Time) {
 		m := o.members[id]
 		if m.status == statusWaiting && m.online && !m.probing() {
 			m.status = statusReceiving
-			m.swarm = swarmMember{progressAt: now, linkedAt: now, started: true}
+			m.swarm = swarmMember{progressAt: now, linkedAt: now, started: true, arrived: swarm.NewBitfield(o.swarm.manifest.ChunkCount())}
 			o.swarm.dirty = true
 		}
 		if m.status != statusReceiving || !m.online {
@@ -201,6 +204,10 @@ func (o *Origin) swarmTick(now time.Time) {
 	}
 	if !o.allFinished() {
 		o.checkHandover(now)
+	}
+	if now.Sub(o.swarm.loggedAt) >= swarmProgressEvery {
+		o.swarm.loggedAt = now
+		o.logSwarmProgress()
 	}
 	if o.swarm.printedAt.IsZero() {
 		o.swarm.printedAt = now
@@ -337,6 +344,7 @@ func (o *Origin) onSwarmProgress(m *memberState, p swarmProgressMsg) {
 		m.swarm.linkedAt = now
 	}
 	m.swarm.progress = p
+	o.swarmArrived(m, p.Got)
 }
 
 // onSwarmBad: member m báo máy bad.Peer gửi chunk sai.
@@ -378,6 +386,7 @@ func (o *Origin) onSwarmDone(m *memberState, done swarmDoneMsg) {
 	m.transferTime = time.Duration(done.DurationMs) * time.Millisecond
 	m.attempts = 1
 	m.swarm.progress = done.Progress
+	o.swarmArrived(m, done.Progress.Got)
 	m.route = routeLAN
 	relayPairs := o.swarmRelayPairs()
 	if !slices.ContainsFunc(done.Progress.Connected, func(id int) bool {
@@ -386,6 +395,7 @@ func (o *Origin) onSwarmDone(m *memberState, done swarmDoneMsg) {
 	}) {
 		m.route = routeRelay
 	}
+	o.logSwarmProgress() // các chunk cuối phải có trong log trước khi báo xong
 	o.printf("[✓] #%d %s nhận đủ sau %.1f s, SHA-256 khớp: %s từ origin, %s từ thành viên khác",
 		m.id, m.name, m.elapsed.Seconds(), mibText(done.Progress.FromOrigin), mibText(done.Progress.FromMembers))
 	o.logEvent(logSwarmMemberDone, map[string]any{

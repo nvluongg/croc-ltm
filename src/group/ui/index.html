@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>croc group: theo dõi</title>
+<link rel="stylesheet" href="ui.css">
+<script src="ui.js" defer></script>
+</head>
+<body>
+<header>
+  <h1 id="file">Đang kết nối…</h1>
+  <p id="sub"></p>
+  <p id="state" role="status"></p>
+</header>
+
+<section class="tiles" aria-label="Tóm tắt">
+  <div class="tile"><h2>Người gửi đã upload</h2><p class="big" id="t-up">–</p><p class="note" id="t-up-note"></p></div>
+  <div class="tile"><h2>Chunk lấy từ thành viên khác</h2><p class="big" id="t-share">–</p><p class="note" id="t-share-note"></p></div>
+  <div class="tile"><h2>Đã nhận đủ</h2><p class="big" id="t-done">–</p><p class="note" id="t-done-note"></p></div>
+  <div class="tile"><h2>Thời gian</h2><p class="big" id="t-time">–</p><p class="note" id="t-time-note"></p></div>
+</section>
+
+<main>
+  <section class="panel">
+    <h2>Ai đang gửi cho ai</h2>
+    <p class="note" id="net-note"></p>
+    <svg id="net" role="img" aria-label="Sơ đồ các máy; số liệu đầy đủ ở bảng bên dưới"></svg>
+    <ul class="legend">
+      <li><svg width="30" height="10"><line class="link origin" x1="1" y1="5" x2="29" y2="5"/></svg>từ người gửi</li>
+      <li><svg width="30" height="10"><line class="link member" x1="1" y1="5" x2="29" y2="5"/></svg>giữa các thành viên</li>
+      <li><svg width="30" height="10"><line class="link plain" x1="1" y1="5" x2="29" y2="5"/></svg>nối thẳng (LAN)</li>
+      <li><svg width="30" height="10"><line class="link plain relay" x1="1" y1="5" x2="29" y2="5"/></svg>qua relay</li>
+    </ul>
+  </section>
+
+  <section class="panel">
+    <h2>Bản đồ chunk của từng máy</h2>
+    <p class="note" id="map-note"></p>
+    <div id="maps"></div>
+    <ul class="legend">
+      <li><i class="key origin"></i>nhận từ người gửi</li>
+      <li><i class="key member"></i>nhận từ thành viên khác</li>
+      <li id="key-held" hidden><i class="key held"></i>có sẵn từ lần tải trước</li>
+      <li><i class="key none"></i>chưa có</li>
+    </ul>
+  </section>
+
+  <section class="panel">
+    <h2>Số chunk đã đi từ máy nào sang máy nào</h2>
+    <div class="scroll"><table id="matrix"></table></div>
+  </section>
+
+  <section class="panel">
+    <h2>Sự kiện</h2>
+    <ol id="events"></ol>
+  </section>
+</main>
+<div id="tip" hidden></div>
+</body>
+</html>

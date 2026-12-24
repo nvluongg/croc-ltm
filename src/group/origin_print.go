@@ -63,6 +63,9 @@ func (o *Origin) printHeader() {
 		}
 		fmt.Fprintf(o.out, "  Log:     %s (xem bảng: %s group report %s)\n", o.log.path, run, o.cfg.LogDir)
 	}
+	if o.uiURL != "" {
+		fmt.Fprintf(o.out, "  Trang theo dõi (chỉ mở được trên máy này): %s\n", o.uiURL)
+	}
 	fmt.Fprintln(o.out)
 	fmt.Fprintf(o.out, "Mã nhóm:  %s\n\n", o.code)
 	fmt.Fprintf(o.out, "Trên mỗi máy thành viên dùng Windows, chạy trong PowerShell:\n")

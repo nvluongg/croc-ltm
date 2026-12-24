@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,6 +39,7 @@ func groupCommand() *cli.Command {
 					&cli.StringFlag{Name: "throttleUpload", Value: "", Usage: "giới hạn tốc độ gửi của MỖI MÁY, ví dụ 500k. Mặc định áp cho cả origin lẫn mọi thành viên khi gửi tiếp (xem --throttle-scope); mỗi máy dùng chung giới hạn cho mọi lượt nó gửi"},
 					&cli.StringFlag{Name: "throttle-scope", Value: "all", Usage: "--throttleUpload áp cho ai: all (origin và mọi thành viên) hoặc origin (chỉ origin, thành viên gửi tiếp không giới hạn)"},
 					&cli.BoolFlag{Name: "leave-when-safe", Usage: "swarm: tự thoát khi đã có 2 thành viên giữ đủ dữ liệu cho những máy chưa xong (không có cờ này thì nhấn Enter)"},
+					&cli.BoolFlag{Name: "ui", Usage: "swarm: mở trang web trên máy này để xem trực tiếp chunk nào đi từ máy nào sang máy nào"},
 					&cli.StringFlag{Name: "log-dir", Value: "logs", Usage: "thư mục ghi log JSONL của lần gửi (\"\" = không ghi log). Xem bảng bằng: croc group report"},
 				},
 				Action: groupSend,
@@ -50,6 +52,8 @@ func groupCommand() *cli.Command {
 				Flags: []cli.Flag{
 					&cli.BoolFlag{Name: "detail", Usage: "in bảng từng thành viên cho mọi lần chạy"},
 					&cli.BoolFlag{Name: "md", Usage: "in bảng dạng Markdown (để dán vào báo cáo)"},
+					&cli.BoolFlag{Name: "replay", Usage: "chiếu lại một lần gửi swarm trên trang web, như lúc chạy với --ui (đưa thư mục thì lấy log mới nhất)"},
+					&cli.StringFlag{Name: "speed", Value: "1", Usage: "tốc độ phát lại: 0.25 = chậm bốn lần, 2 = nhanh gấp đôi"},
 				},
 				Action: groupReport,
 			},
@@ -110,6 +114,7 @@ func groupSend(c *cli.Context) error {
 		Out:            os.Stdout,
 		Start:          start,
 		LeaveWhenSafe:  c.Bool("leave-when-safe"),
+		UI:             c.Bool("ui"),
 	})
 	if err != nil {
 		return err
@@ -138,6 +143,13 @@ func groupMulticast(c *cli.Context) error {
 }
 
 func groupReport(c *cli.Context) error {
+	if c.Bool("replay") {
+		speed, err := strconv.ParseFloat(c.String("speed"), 64)
+		if err != nil {
+			return fmt.Errorf("--speed %q không phải là số. Ví dụ: --speed 0.5", c.String("speed"))
+		}
+		return group.Replay(c.Context, os.Stdout, c.Args().Slice(), speed)
+	}
 	return group.Report(os.Stdout, c.Args().Slice(), group.ReportOptions{
 		Detail:   c.Bool("detail"),
 		Markdown: c.Bool("md"),

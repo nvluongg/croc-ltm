@@ -63,6 +63,8 @@ type OriginConfig struct {
 	Start <-chan struct{}
 	// LeaveWhenSafe: tự thoát ngay khi có hai member giữ đủ dữ liệu (chỉ swarm).
 	LeaveWhenSafe bool
+	// UI mở trang web theo dõi trên 127.0.0.1 (chỉ chế độ swarm, xem ui.go).
+	UI bool
 }
 
 // OriginResult là kết quả cuối cùng của cả nhóm.
@@ -200,6 +202,9 @@ type Origin struct {
 	log       *eventLog // nil = không ghi log
 	logFailed bool
 
+	ui    *uiFeed // các dòng log cho trang theo dõi; nil = không có trang
+	uiURL string
+
 	// Probe (probe.go, origin_probe.go).
 	probeKey       []byte               // BÍ MẬT: khóa ký câu trả lời probe, gửi cho member trong welcome
 	probe          *probeListener       // cổng probe của origin (nil nếu không mở được)
@@ -239,6 +244,9 @@ func NewOrigin(cfg OriginConfig) (*Origin, error) {
 	}
 	if cfg.Expect < 0 {
 		return nil, errors.New("--expect phải >= 0")
+	}
+	if cfg.UI && cfg.Mode != modeSwarm {
+		return nil, fmt.Errorf("--ui chỉ dùng được với --mode swarm, không dùng được với %s", cfg.Mode)
 	}
 	cfg.Slots = max(cfg.Slots, 1)
 	switch cfg.ThrottleScope {
@@ -326,6 +334,7 @@ func (o *Origin) Run(ctx context.Context) (*OriginResult, error) {
 	defer o.probe.close()
 	o.openLog()
 	defer o.log.close()
+	defer o.openUI()()
 	if o.swarm != nil {
 		if err := o.openSwarm(); err != nil {
 			return nil, err
