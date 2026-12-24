@@ -1,0 +1,17 @@
+Lần chạy 36,1 s: từng bước lưu file (ms) ở 4 máy nhận
+====================================================
+Windows 11, 24/12/2026. File 100 MiB, 4 máy nhận, không giới hạn tốc độ, mọi máy là tiến
+trình trên một laptop (một SSD), cùng lúc Chrome khởi động với hồ sơ mới. Đo bằng bản
+build tạm có gắn đồng hồ trong Store.Finish; bước dưới 400 ms không in. 4 file khớp SHA-256.
+Các con số được sắp theo thứ tự ABC, không theo máy.
+
+Bỏ dấu sparse (clearSparse)      16849  18854  19540  20763
+Đặt thời gian sửa file (Chtimes)  8308   8409  10884  14475
+Đóng file                          593 (một máy)
+Băm lại cả file, đổi tên, dọn     dưới 400
+
+Lần chạy bình thường (1,1 s) để so: băm khoảng 80, bỏ dấu sparse khoảng 250,
+đổi tên (gồm Chmod, đóng, Chtimes, Rename) 25-300, dọn 0.
+
+Một lần 37,5 s khác, đọc từ log (swarm_progress): sau 2 s cả 4 máy đã có đủ 400/400
+chunk; máy đầu tiên báo xong ở giây 32,4, máy cuối ở giây 37,5.

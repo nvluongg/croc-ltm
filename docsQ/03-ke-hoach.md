@@ -10,12 +10,12 @@
 | Mục | Giá trị |
 |---|---|
 | Cập nhật lần cuối | 2026-12-24 |
-| Nhánh làm việc | `feat/swarm` (đã push tới `31ad2161`; các commit sau đó mới có trên máy) |
+| Nhánh làm việc | `feat/swarm` (đã push tới `be8e7147`; các commit sau đó mới có trên máy) |
 | **Ngày demo** | **Chủ nhật 10/01/2027.** Ngừng thêm tính năng từ tối 03/01 |
 | Commit nền | `88fe70a4` (croc 11.7.5 + `nvl-group`) |
-| Đã xong | Phase 0–5, 8, 9; Phase 6 trừ bước 2–4 của việc 6.4 |
+| Đã xong | Phase 0–5, 8, 9, 11; phần của Claude trong Phase 10; Phase 6 trừ bước 2–4 của việc 6.4 |
 | Lỗi đã sửa | L1, L2 (`c8302f7a`), L3 (`497c53fb`), L4 (`8fb84d71`) |
-| **Tiếp theo** | **Nhóm đo laptop lần 1 ngày 26–27/12** ([6.4](#64-việc-tiếp-theo-thử-trên-windows-và-nhiều-laptop), 10.4, 10.5). Ngày 28/12 chốt 10.6 rồi làm [Phase 11](#phase-11-trang-theo-dõi-trực-tiếp). Lịch cả đợt ở [đầu phần 5B](#5b-kế-hoạch-tới-ngày-demo-phase-813) |
+| **Tiếp theo** | **Nhóm đo laptop lần 1 ngày 26–27/12** ([6.4](#64-việc-tiếp-theo-thử-trên-windows-và-nhiều-laptop), 10.4, 10.5). Dùng exe build sau Phase 11. Ngày 28/12 chốt 10.6; [Phase 12](#phase-12-mở-lại-nhóm-khi-người-gửi-hỏng-hoặc-đã-thoát) làm khi bạn đồng ý, không cần chờ số đo. Lịch cả đợt ở [đầu phần 5B](#5b-kế-hoạch-tới-ngày-demo-phase-813) |
 | Đang chờ quyết định | Các mục ở [phần 8](#8-việc-cần-bạn-và-nhóm-chốt) |
 
 ### Bảng tiến độ
@@ -36,7 +36,7 @@ Ký hiệu: ✅ xong · 🔄 đang làm · ⬜ chưa làm · ⏸️ tạm hoãn
 | 8 | Máy mạng yếu không kéo chậm cả nhóm | 6 | ✅ | `d42f1396`, `5b526c40` |
 | 9 | Các mạng khác nhau chia chunk cho nhau | 8 | ✅ | `94da13cd`, `5599651d` |
 | 10 | Kiểm chứng: `-race`, mạng ảo Docker, laptop (gồm việc 6.4) | 8, 9 | 🔄 xong 10.1–10.3 và công cụ cho 10.5; còn đo laptop | xem `git log` |
-| 11 | Trang theo dõi trực tiếp | 9 | ⬜ | |
+| 11 | Trang theo dõi trực tiếp | 9 | ✅ | xem `git log` |
 | 12 | Mở lại nhóm khi người gửi hỏng hoặc đã thoát | 9 | ⬜ | |
 | 13 | Tài liệu, tập demo, vấn đáp | 10, 11 | ⬜ | |
 
@@ -74,6 +74,7 @@ Mỗi phiên thêm **một dòng ở trên cùng**.
 
 | Ngày | Ai | Đã làm | Dừng ở đâu, lưu ý |
 |---|---|---|---|
+| 2026-12-24 | Claude | **Xong Phase 11**: trang theo dõi `--ui`, phát lại `report --replay`, thanh tiến độ ở máy nhận. Nhờ log mới mà tìm ra vì sao có lần chậm hơn 30 s: tải xong rồi, nhưng **lưu file phải chờ ổ đĩa** (11.7). Đã push các commit của Phase 10 | Chưa push Phase 11. Buổi đo laptop dùng exe build sau commit này; `--ui` không bắt buộc, log nào cũng phát lại được |
 | 2026-12-24 | Claude | **Xong 10.1–10.3**: `-race` sạch (sửa một chỗ tranh `os.Stderr` ở `par`, `p2p`); tìm ra vì sao người gửi thoát chậm; mạng ảo có NAT trong Docker. Thêm lệnh đo multicast | Mạng ảo xác nhận Phase 9, nhưng cho thấy Phase 8 **chỉ có lợi rõ khi máy yếu tự đặt `--throttleUpload`** |
 | 2026-12-23 | Claude | **Xong Phase 9**: đại diện các mạng gặp nhau qua relay, mỗi chunk chỉ ra Internet một lần. 4 mạng: 19 s → 4,1 s. Sửa `thu-1-may.ps1` cho đường dẫn có dấu cách | Chưa push. Tiếp theo là Phase 10. Phải build lại exe trước buổi đo laptop |
 | 2026-12-23 | Claude | **Xong Phase 8**: xin chunk theo tốc độ từng máy, origin ưu tiên máy biết chia, `join --throttleUpload` | Làm tiếp Phase 9 |
@@ -529,6 +530,8 @@ Chụp màn hình L và mọi máy nhận. Máy nào chọn nhầm card mạng t
 
 **Máy dùng 4G hoặc wifi yếu:** nên thêm `--throttleUpload` khoảng 80 % tốc độ upload thật vào lệnh `join`, nếu không chính máy đó sẽ tải xuống rất chậm ([M18](02-so-sanh.md#mạng-ảo-có-router-nat-đo-ngày-2026-12-24-m18)).
 
+**Trang theo dõi:** muốn xem trực tiếp thì thêm `--ui` vào lệnh gửi swarm. Không thêm cũng được: log nào cũng xem lại được bằng `.\croc-nvl.exe group report --replay logs\lap-a`. Giữ lại thư mục `logs` của buổi đo, vì đó là bản dự phòng cho hôm demo.
+
 Ước tính cho lần a với N = 4: `swarm` khoảng 25 s, `p2p` khoảng 75 s. Đây là **ước tính** từ công thức, không phải số đo.
 
 Kiểm tra ngay ở lần đầu:
@@ -570,11 +573,12 @@ Số đo H1, H2 ở [02-so-sanh.md, mục 5](02-so-sanh.md#hai-hạn-chế-nặn
 | H2 | Các máy ở mạng khác nhau không chia chunk cho nhau; người gửi upload lại cho **từng mạng** | **Nặng**: kịch bản demo (a) dùng 4 mạng | Phase 9 | Người gửi upload khoảng 1 lần |
 | H3 | Chưa có số đo trên nhiều máy thật | **Nặng** | Phase 10 | Bảng số đo từ 3–5 laptop |
 | H4 | Wifi chung, không giới hạn tốc độ: có thể không nhanh hơn `par` | Vừa, giới hạn vật lý | Đo ở 10.5, rồi quyết định 10.6 | Có số thật; làm UDP multicast nếu đáng |
-| H5 | Không nhìn thấy swarm đang chạy thế nào | Vừa | Phase 11 | Trang web trực tiếp |
+| H5 | Không nhìn thấy swarm đang chạy thế nào | Vừa | Phase 11 ✅ | Trang web trực tiếp |
 | H6 | Người gửi tắt đột ngột hoặc đã thoát thì nhóm không nhận thêm ai, thiếu chunk thì dừng | Vừa | Phase 12 | Mở lại nhóm với **cùng mã**, ai đủ dữ liệu cũng làm được |
 | H7 | Chưa chạy lại `-race` sau Phase 4–6 | Vừa | 10.1 ✅ | Không có cảnh báo nào từ code của nhóm |
 | H8 | Tài liệu demo và build chưa có swarm | Nhẹ | Phase 13 | |
 | H9 | Origin có lần thoát chậm | Nhẹ | 10.2 ✅ | Do ổ đĩa, không phải lỗi logic |
+| H11 | Ổ đĩa bận thì lưu file sau khi tải xong có thể mất hơn 30 s | Vừa trên một máy, nhẹ trên nhiều laptop | 11.7 | Chờ quyết định |
 | H10 | Hai người cùng bịa có thể làm một người bị cấm oan | Nhẹ | **Chấp nhận**, ghi vào phần vấn đáp | Người có mã nhóm là người được mời; dữ liệu của người khác vẫn đúng |
 
 ### Lịch
@@ -587,7 +591,7 @@ Phần viết code không phải chỗ chậm. Chỗ chậm là hẹn đủ ngư
 | T6, 25/12 | Phase 9; bản build để đo | Cài sẵn exe và firewall trên từng máy (6.4, bước 2) |
 | **T7–CN, 26–27/12** | 10.1–10.3 | **Đo laptop lần 1** (10.4, 10.5) |
 | T2, 28/12 | Điền số; đề xuất làm multicast hay không (10.6) | Chốt 10.6 |
-| T3–T4, 29–30/12 | Phase 11 | Đọc code phần mình được chia (13.4) |
+| T3–T4, 29–30/12 | ~~Phase 11~~ (xong 24/12) | Đọc code phần mình được chia (13.4) |
 | T5–T6, 31/12–01/01 | Phase 12; 10.6 nếu đã chốt làm | |
 | **T7–CN, 02–03/01** | Sửa lỗi tìm được | **Đo lần 2 bằng bản cuối, tập demo lần 1**. Tối 03/01: ngừng thêm tính năng |
 | 04–08/01 | Phase 13; chỉ sửa lỗi | Học phần vấn đáp, hỏi thử nhau |
@@ -638,7 +642,7 @@ Phần viết code không phải chỗ chậm. Chỗ chậm là hẹn đủ ngư
 - [x] 9.3 Origin coi các cụm đã nối qua relay là **một nhóm** khi hé lộ chunk. Cụm nào chưa nối được với cụm khác thì vẫn tính riêng như hiện nay.
 - [x] 9.4 Picker biết nguồn nào ở LAN, nguồn nào qua relay: ưu tiên LAN → thành viên qua relay → origin. Đại diện dự phòng chỉ xin qua relay khi trong LAN không còn gì để xin, để một chunk không đi qua relay hai lần vào cùng một cụm.
 - [x] 9.5 Test bằng relay thật chạy trong test: 4 mạng, mỗi mạng một máy; 2 mạng có 3 máy, tắt đại diện chính giữa chừng; relay từ chối vì quá lượt; người gửi thoát sớm khi các máy khác mạng. `TestSwarmTwoClusters` và `TestSwarmPortBlockedUsesRelay` giữ nguyên điều kiện.
-- [ ] 9.6 *(dời sang Phase 11)* Tăng `protocolVersion` lên 3, thêm vào tin tiến độ danh sách `chunk nào, nhận từ ai` kể từ tin trước (cho Phase 11).
+- [x] 9.6 *(làm ở Phase 11, không cần tăng `protocolVersion`)* Thêm vào tin tiến độ danh sách `chunk nào, nhận từ ai` kể từ tin trước (cho Phase 11).
 
 **Khác kế hoạch ban đầu:**
 - **9.3: cụm của origin luôn là nhóm riêng**, chỉ gộp các cụm bên ngoài với nhau. Gửi trong LAN không tốn Internet, nên không cần tiết kiệm. Các cụm ngoài được gộp ngay từ đầu; quá 8 s (`swarmNoLinkLimit`) mà không nối được, hoặc mất nối chừng ấy lâu, thì tách ra để origin gửi riêng.
@@ -675,19 +679,37 @@ Phần viết code không phải chỗ chậm. Chỗ chậm là hẹn đủ ngư
 
 ---
 
-### Phase 11: trang theo dõi trực tiếp
+### Phase 11: trang theo dõi trực tiếp ✅
 
-`croc group send --mode swarm --ui` mở một trang web trên máy người gửi, chiếu lên màn hình lúc demo.
+`croc group send --mode swarm --ui` in ra một địa chỉ `http://127.0.0.1:9070/`. Mở địa chỉ đó trên máy người gửi và chiếu lên màn hình lúc demo.
 
-- [ ] 11.0 Làm việc 9.6: thêm vào tin tiến độ danh sách `chunk nào, nhận từ ai` kể từ tin trước.
-- [ ] 11.1 Máy chủ HTTP trong chương trình (`net/http`), chỉ nghe `127.0.0.1`. Cập nhật mỗi giây bằng Server-Sent Events: một kết nối HTTP giữ mở, máy chủ đẩy dữ liệu xuống.
-- [ ] 11.2 Trang gồm: các máy xếp theo cụm mạng, mũi tên dày theo tốc độ, nét khác nhau cho LAN và relay; **bản đồ chunk** của từng máy, tô màu theo nguồn; người gửi đã upload mấy lần; các sự kiện (máy rớt, chunk giả, bàn giao).
-- [ ] 11.3 Một file HTML nhúng vào exe (`go:embed`), không tải gì từ Internet, vì lúc demo có thể không có mạng.
-- [ ] 11.4 An toàn: chỉ đọc, chỉ nhận `GET`, kiểm tra `Host` để trang web khác không đọc trộm được, không đưa mã nhóm hay khoá nào ra trang. Mở rộng `TestGroupNoSecretsOnScreen` để quét cả dữ liệu của trang.
-- [ ] 11.5 Phía máy nhận: thanh tiến độ một dòng kèm tốc độ, thay cho một dòng mỗi 5 s.
-- [ ] 11.6 **Phát lại:** ghi dữ liệu của trang vào log, `croc group report --replay <log>` chiếu lại y hệt. Đây là phương án dự phòng khi mạng ở phòng demo hỏng.
+**Cách làm** (`src/group/ui.go`, `src/group/ui/`): trang chỉ đọc đúng một thứ, là các dòng log JSONL mà origin vẫn ghi. Chạy thật thì mỗi dòng vừa ghi được đẩy luôn xuống trình duyệt; phát lại thì đọc từ file. Nhờ vậy hai cách xem luôn giống nhau, và thứ gì bị cấm trong log (mã nhóm, khoá) thì cũng không ra tới trang.
 
-**Xong khi:** gửi cho 4 máy, nhìn trang là chỉ ra được chunk nào đi từ thành viên sang thành viên; đóng trình duyệt giữa chừng không ảnh hưởng việc gửi; bật `--ui` không làm chậm quá 5 %.
+- [x] 11.0 (việc 9.6) `Node.Arrivals` ghi lại mỗi chunk nhận từ máy nào; member kể cho origin trong tin tiến độ (`got`, `relayed`). **Không tăng `protocolVersion`**: bản cũ bỏ qua hai trường này, nên vẫn vào chung nhóm được, chỉ là trang không biết nguồn chunk của máy đó. Origin kiểm tra lại: mỗi chunk chỉ tính một lần, máy lạ hoặc chunk lạ thì bỏ.
+- [x] 11.1 Máy chủ HTTP (`net/http`) chỉ nghe `127.0.0.1`, cổng 9070–9079. Dữ liệu đẩy bằng **Server-Sent Events**, mỗi giây một lần. Mỗi trình duyệt tự đọc theo tốc độ của nó, nên trình duyệt chậm hay bị đóng không làm origin phải chờ. Mở trang giữa chừng vẫn thấy từ đầu.
+- [x] 11.2 Trang có: bốn số tóm tắt; sơ đồ các máy theo mạng, mũi tên dày theo tốc độ, nét liền là LAN, nét đứt là relay; bản đồ chunk từng máy; bảng "từ máy nào sang máy nào"; các sự kiện. **Bấm vào một máy** thì các chunk đi ra từ máy đó sáng lên trên bản đồ của mọi máy. Khác kế hoạch: màu chỉ phân biệt *từ người gửi*, *từ thành viên khác* và *có sẵn từ trước*, vì mỗi máy một màu thì từ 4 máy trở lên khó phân biệt; tên máy cụ thể hiện khi đưa chuột vào ô.
+- [x] 11.3 Ba file (HTML, CSS, JS) nhúng vào exe bằng `go:embed`, không dùng thư viện ngoài, không tải gì từ Internet. Khác kế hoạch (một file) để chính sách bảo mật của trang (CSP) cấm được mọi mã viết thẳng trong HTML.
+- [x] 11.4 An toàn: chỉ nhận `GET`, từ chối `Host` lạ (chống DNS rebinding), không cho trang khác nhúng, tên máy và tên file chỉ hiện dưới dạng chữ. `TestGroupNoSecretsOnScreen` quét cả dữ liệu của trang.
+- [x] 11.5 Máy nhận có thanh tiến độ một dòng, cập nhật mỗi giây (`src/group/statusline.go`). Đầu ra bị chuyển vào file thì vẫn in một dòng mỗi 5 s như cũ.
+- [x] 11.6 **Phát lại:** `croc group report --replay <log>`, thêm `--speed 0.25` để chiếu chậm bốn lần. **Mọi** lần chạy swarm đều phát lại được, kể cả khi không bật `--ui`, vì log luôn có sự kiện `swarm_progress` mỗi giây.
+
+**Cách dùng khi demo:**
+```powershell
+.\croc-nvl.exe group send --expect 4 --mode swarm --ui --throttleUpload 2M .\thu-50MB.bin   # mở địa chỉ in ra
+.\croc-nvl.exe group report --replay --speed 0.5 .\logs                                    # chiếu lại lần mới nhất
+```
+Khi cả nhóm xong thì chương trình thoát: trang đang mở vẫn giữ hình cuối, nhưng **tải lại trang sẽ báo lỗi**, lúc đó dùng `--replay`. Nên gửi file đủ lớn để lần truyền kéo dài ít nhất 15 s, vì trang chỉ cập nhật mỗi giây.
+
+**Test:** `ui_test.go` (trang nhận đúng từng dòng của log, mỗi máy đủ chunk và mỗi chunk một lần, đóng trình duyệt giữa chừng, chỉ đọc, phát lại), `statusline_test.go`, `TestArrivalsNameTheSender`.
+
+**Trang có làm chậm việc gửi không** ([số thô](minh-chung/chi-phi-ui.csv), [M19](02-so-sanh.md#trang-theo-dõi-có-làm-chậm-không-và-vì-sao-có-lần-chậm-30-s-m19)):
+- Có giới hạn tốc độ, giống lúc demo: 4,4 s cả hai bên, kể cả khi Chrome đang mở trang. Đạt mức 5 %.
+- Không giới hạn: trung vị 1,2 s cả hai bên. Cả hai đều có vài lần vọt lên do ổ đĩa, nên không kết luận được chính xác tới 5 %.
+- **Mở trình duyệt trước khi bắt đầu gửi.** Chrome lúc khởi động ghi ổ đĩa nhiều, và làm bước lưu file chậm lại (việc 11.7).
+
+- [ ] 11.7 *(tìm ra khi đo, chưa sửa, cần bạn đồng ý)* **Tải xong nhưng lưu file chậm (H11).** Khi ổ đĩa bận, `Store.Finish` có thể mất hơn 30 s dù mọi chunk đã tới từ giây thứ 2 ([số đo từng bước](minh-chung/luu-file-cham.txt)). Windows bắt chờ dữ liệu xuống hết ổ ở hai bước: bỏ dấu sparse (`clearSparse`, thêm vào khi sửa L4) và đặt lại thời gian sửa file (`Chtimes`).
+  - *Đề xuất:* đưa file ra đúng tên và báo xong trước, rồi mới bỏ dấu sparse, kèm dòng "đang ghi nốt xuống ổ đĩa". Phải đo lại, vì có thể thời gian chờ chỉ dồn sang `Chtimes`.
+  - *Ảnh hưởng:* chủ yếu khi nhiều máy giả lập ghi chung một ổ. Trên laptop thật, mỗi máy chỉ ghi một bản nên nhẹ hơn, nhưng lần đo b (200 MB) vẫn nên để ý: phát lại log là thấy ngay lúc nào đủ chunk và lúc nào báo xong.
 
 ---
 

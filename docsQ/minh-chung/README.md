@@ -15,6 +15,8 @@
 | [`mang-ao/`](mang-ao/README.md) → `mang-ao/ket-qua.csv` | Chương trình thật trên **mạng ảo trong Docker**: NAT, tốc độ, độ trễ, mất gói, rút mạng. Đã bỏ một loạt đo vì chạy 9 container cùng lúc |
 | `thoat-cham.csv` | **Windows**: 300 lần đo thời gian người gửi thoát hẳn sau khi bàn giao |
 | `ket-qua-windows-phase8.csv` | **Windows**, chương trình thật sau Phase 8: `swarm` có giới hạn 4M, `swarm` và `par` không giới hạn |
+| `chi-phi-ui.csv` | **Windows**: thời gian gửi khi có và không có trang theo dõi `--ui` |
+| `luu-file-cham.txt` | **Windows**: từng bước lưu file ở một lần chạy bị chậm 36 s |
 | `log-trich.txt` | Trích log thật, đã che mã nhóm |
 | `mo-hinh/` → `mohinh.csv`, `mohinh-tinh-huong.csv` | **Mô hình** swarm và các cách khác. Không phải code croc |
 | `swarm-code.csv` | Code thật của `src/swarm` (có mã hoá), mọi máy trong một tiến trình. Chạy lại: đặt `SWARM_PERF=1` rồi `go test -run TestPerf -v ./src/swarm` |

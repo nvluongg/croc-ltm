@@ -274,6 +274,19 @@ Mỗi ô 3 lần nếu không ghi khác; số là trung bình, riêng ca 4 mạn
 - `p2p` rất chậm ở ca máy yếu, vì có lượt giao cả file cho một máy yếu gửi tiếp.
 - Mạng ảo giống **nối dây qua switch**, không nói lên điều gì về wifi.
 
+### Trang theo dõi có làm chậm không, và vì sao có lần chậm 30 s [M19]
+
+Cùng laptop Windows như M13, N = 4, mọi máy ghi chung một SSD. Ngày 2026-12-24. Mọi file nhận được đều khớp SHA-256.
+
+| Điều kiện | Không có trang | Có trang (`--ui`) |
+|---|---:|---:|
+| 20 MiB, `--throttleUpload 4M` (3 lần mỗi bên) | 4,4 s | 4,4 s, Chrome đang mở trang |
+| 100 MiB, không giới hạn, trung vị | 1,2 s (14 lần, lâu nhất 3,4 s) | 1,2 s (9 lần, lâu nhất 4,5 s), đọc trang bằng `curl` |
+
+- Dòng thứ hai: cả hai bên đều có vài lần vọt lên, nên chỉ nói được là **không thấy** trang làm chậm, không nói được chính xác tới từng phần trăm.
+- **Chrome khởi động đúng lúc đang gửi thì có lần mất 33–37 s** (3/7 lần). Mở Chrome mà không bật trang cũng có một lần 5,4 s (đo 2 lần). Lúc demo nên mở trình duyệt trước khi bắt đầu gửi.
+- **Nguyên nhân:** ở lần 37,5 s, log cho thấy mọi máy đã có đủ chunk sau **2 giây**. Đo từng bước ở một lần khác (36,1 s) thì gần hết thời gian là chờ Windows ghi dữ liệu xuống ổ khi lưu file ([chi tiết](minh-chung/luu-file-cham.txt)). Truyền chunk không chậm. Chưa sửa, xem việc 11.7 trong [kế hoạch](03-ke-hoach.md#phase-11-trang-theo-dõi-trực-tiếp-).
+
 ### Tình huống khó, chỉ trên mô hình [M6]
 
 10 người, 20 MB, 4 MiB/s:
@@ -328,7 +341,8 @@ Khi demo trên wifi, dùng `--throttleUpload` để mô phỏng đường upload
 | M16 | Như M15, sau Phase 8 | [mang-yeu-sau-phase8.csv](minh-chung/mang-yeu-sau-phase8.csv), [ket-qua-windows-phase8.csv](minh-chung/ket-qua-windows-phase8.csv) | `TestPerfUneven`, xem [README](minh-chung/README.md) |
 | M17 | Người nhận ở nhiều mạng, trước và sau Phase 9 | [nhieu-mang.csv](minh-chung/nhieu-mang.csv) | `TestPerfNetworks`, xem [README](minh-chung/README.md) |
 | M18 | Mạng ảo có NAT, 5 ca, 3 chế độ | [ket-qua.csv](minh-chung/mang-ao/ket-qua.csv) | [mang-ao/README.md](minh-chung/mang-ao/README.md) |
+| M19 | Chi phí của trang theo dõi; vì sao có lần chậm 30 s | [chi-phi-ui.csv](minh-chung/chi-phi-ui.csv), [luu-file-cham.txt](minh-chung/luu-file-cham.txt) | Chạy có và không có `--ui`, rồi `group report --replay` |
 | M9 | Code thật `src/swarm`, có mã hoá, chưa ghép `croc group` | [swarm-code.csv](minh-chung/swarm-code.csv) | `$env:SWARM_PERF = "1"; go test -run TestPerf -v ./src/swarm` |
 | M7, M8 | Hai lỗi có sẵn L1, L2 (đã sửa) | [log-trich.txt](minh-chung/log-trich.txt) | Xem [kế hoạch](03-ke-hoach.md#lỗi-có-sẵn-cần-sửa) |
 
-Điều kiện đo (trừ M13–M18): ngày 2026-12-23, một máy ảo Linux 2 nhân CPU, relay và mọi máy là các tiến trình trên cùng máy đó. croc build với thẻ `croc_no_tailcat`. `--throttleUpload 4M`.
+Điều kiện đo (trừ M13–M19): ngày 2026-12-23, một máy ảo Linux 2 nhân CPU, relay và mọi máy là các tiến trình trên cùng máy đó. croc build với thẻ `croc_no_tailcat`. `--throttleUpload 4M`.
